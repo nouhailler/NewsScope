@@ -98,6 +98,7 @@ describe('Mode Separation & Detail View Isolation Tests', () => {
       {
         id: 'real_1',
         isMock: false,
+        provenance: 'live',
         agency: 'reuters',
         agencyLabel: 'REUTERS',
         agencyClass: '',

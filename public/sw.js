@@ -1,9 +1,12 @@
 /**
- * NewsScope — Service Worker PWA (v1.4.2)
- * Stratégie de mise en cache : Cache-First pour les ressources statiques & Network-First avec fallback pour les données
+ * NewsScope — Service Worker PWA (v2.0.0)
+ * Stratégie :
+ * - Network-First pour /api/gdelt (jamais servi depuis le cache statique SPA)
+ * - Cache-First avec mise à jour réseau en arrière-plan pour les assets statiques same-origin
+ * - Fallback offline propre pour navigations et réponses 503 explicites pour ressources manquantes
  */
 
-const CACHE_NAME = 'newsscope-static-v1.4.2';
+const CACHE_NAME = 'newsscope-static-v2.0.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -35,20 +38,23 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
+  const { request } = event;
+  if (request.method !== 'GET') return;
 
-  // Pour les appels API GDELT, toujours essayer le réseau en priorité
-  if (url.pathname.includes('/api/gdelt') || url.hostname.includes('gdeltproject.org')) {
+  const url = new URL(request.url);
+
+  // Appels API GDELT ou proxy /api/gdelt : strictement réseau (réponse JSON 503 si hors-ligne)
+  if (url.pathname.startsWith('/api/') || url.hostname.includes('gdeltproject.org')) {
     event.respondWith(
-      fetch(event.request).catch(() => {
+      fetch(request).catch(() => {
         return new Response(
           JSON.stringify({
-            error: 'Connectivité indisponible. Veuillez utiliser le mode hors-ligne.',
+            error: 'Connectivité réseau indisponible. Basculez en mode hors-ligne pour consulter vos archives et le cache local IndexedDB.',
             offline: true,
           }),
           {
             status: 503,
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
           }
         );
       })
@@ -56,31 +62,53 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Pour les polices et assets statiques : Cache-First
+  // Navigations SPA : Network-First avec repli sur index.html mis en cache
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          }
+          return networkResponse;
+        })
+        .catch(async () => {
+          const cachedIndex = await caches.match('/index.html');
+          return (
+            cachedIndex ||
+            new Response('NewsScope hors-ligne : page non disponible en cache.', {
+              status: 503,
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            })
+          );
+        })
+    );
+    return;
+  }
+
+  // Assets statiques same-origin (bundles Vite /assets/*, icônes, manifest) : Cache-First avec remplissage
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
+    caches.match(request).then((cachedResponse) => {
       if (cachedResponse) {
         return cachedResponse;
       }
-      return fetch(event.request)
+      return fetch(request)
         .then((networkResponse) => {
           if (
             networkResponse &&
             networkResponse.status === 200 &&
-            (event.request.method === 'GET')
+            url.origin === self.location.origin
           ) {
             const responseClone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseClone);
+              cache.put(request, responseClone);
             });
           }
           return networkResponse;
         })
         .catch(() => {
-          // Fallback vers index.html pour les navigations
-          if (event.request.mode === 'navigate') {
-            return caches.match('/index.html');
-          }
+          return new Response('', { status: 503, statusText: 'Offline' });
         });
     })
   );

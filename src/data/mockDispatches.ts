@@ -14,6 +14,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_reuters_88c2f1',
     isMock: true,
+    provenance: 'demo',
     agency: 'reuters',
     agencyLabel: 'REUTERS (DÉMO)',
     agencyClass: 'bg-secondary-container/20 text-secondary',
@@ -55,6 +56,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_bloomberg_32d90a',
     isMock: true,
+    provenance: 'demo',
     agency: 'bloomberg',
     agencyLabel: 'BLOOMBERG (DÉMO)',
     agencyClass: 'bg-tertiary-container/20 text-tertiary',
@@ -98,6 +100,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_afp_1033',
     isMock: true,
+    provenance: 'demo',
     agency: 'afp',
     agencyLabel: 'AFP (DÉMO)',
     agencyClass: 'bg-primary-container/20 text-primary',
@@ -138,6 +141,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_reuters_9402',
     isMock: true,
+    provenance: 'demo',
     agency: 'reuters',
     agencyLabel: 'REUTERS (DÉMO)',
     agencyClass: 'bg-secondary-container/20 text-secondary',
@@ -176,6 +180,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_bloomberg_4419',
     isMock: true,
+    provenance: 'demo',
     agency: 'bloomberg',
     agencyLabel: 'BLOOMBERG (DÉMO)',
     agencyClass: 'bg-tertiary-container/20 text-tertiary',
@@ -213,6 +218,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_afp_biodiv',
     isMock: true,
+    provenance: 'demo',
     agency: 'afp',
     agencyLabel: 'AFP (DÉMO)',
     agencyClass: 'bg-primary-container/20 text-primary',
@@ -244,6 +250,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_afp_mention_tierce',
     isMock: true,
+    provenance: 'demo',
     agency: 'afp',
     agencyLabel: 'Mention AFP (DÉMO)',
     agencyClass: 'bg-secondary-container/20 text-secondary',
@@ -277,6 +284,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_reuters_asml',
     isMock: true,
+    provenance: 'demo',
     agency: 'reuters',
     agencyLabel: 'REUTERS (DÉMO)',
     agencyClass: 'bg-secondary-container/20 text-secondary',
@@ -308,6 +316,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_aie_energy',
     isMock: true,
+    provenance: 'demo',
     agency: 'aie',
     agencyLabel: 'AIE WIRE (DÉMO)',
     agencyClass: 'bg-surface-container-high text-on-surface-variant',
@@ -346,6 +355,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_reuters_mer_rouge',
     isMock: true,
+    provenance: 'demo',
     agency: 'reuters',
     agencyLabel: 'REUTERS (DÉMO)',
     agencyClass: 'bg-secondary-container/20 text-secondary',
@@ -377,6 +387,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_bloomberg_taiwan',
     isMock: true,
+    provenance: 'demo',
     agency: 'bloomberg',
     agencyLabel: 'BLOOMBERG (DÉMO)',
     agencyClass: 'bg-tertiary-container/20 text-tertiary',
@@ -408,6 +419,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_reuters_defense_eu',
     isMock: true,
+    provenance: 'demo',
     agency: 'reuters',
     agencyLabel: 'REUTERS (DÉMO)',
     agencyClass: 'bg-secondary-container/20 text-secondary',
@@ -439,6 +451,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_bloomberg_bonds',
     isMock: true,
+    provenance: 'demo',
     agency: 'bloomberg',
     agencyLabel: 'BLOOMBERG (DÉMO)',
     agencyClass: 'bg-tertiary-container/20 text-tertiary',
@@ -470,6 +483,7 @@ export const INITIAL_DISPATCHES: Dispatch[] = [
   {
     id: 'doc_afp_ia_regulation',
     isMock: true,
+    provenance: 'demo',
     agency: 'afp',
     agencyLabel: 'AFP (DÉMO)',
     agencyClass: 'bg-primary-container/20 text-primary',

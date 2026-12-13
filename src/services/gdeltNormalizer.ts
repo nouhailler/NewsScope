@@ -363,9 +363,13 @@ export function normalizeGdeltArticle(
 
   const lang = (raw.language || '').toLowerCase().startsWith('fra') ? 'fra' : 'eng';
 
+  const nowIso = new Date().toISOString();
+
   return {
     id,
     isMock: false,
+    provenance: 'live',
+    fetchedAt: nowIso,
     agency: agencyInfo.agency,
     agencyLabel: agencyInfo.agencyLabel,
     agencyClass: agencyInfo.agencyClass,

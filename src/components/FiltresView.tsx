@@ -1,20 +1,34 @@
-import React, { useState } from 'react';
-import { FilterState } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Dispatch, FilterState, SavedPreset } from '../types';
+import { buildGdeltQueryUrl } from '../services/gdeltService';
 
 interface FiltresViewProps {
   filters: FilterState;
+  activeDispatches?: Dispatch[];
+  presets?: SavedPreset[];
   onUpdateFilters: (filters: FilterState) => void;
-  onApply: () => void;
+  onSavePreset?: (name: string, filters: FilterState) => Promise<SavedPreset>;
+  onDeletePreset?: (id: string) => Promise<void>;
+  onApply: (filters?: FilterState) => void;
 }
 
 export const FiltresView: React.FC<FiltresViewProps> = ({
   filters,
+  activeDispatches = [],
+  presets = [],
   onUpdateFilters,
+  onSavePreset,
+  onDeletePreset,
   onApply,
 }) => {
   const [localFilters, setLocalFilters] = useState<FilterState>(filters);
   const [copiedQuery, setCopiedQuery] = useState(false);
-  const [savedPreset, setSavedPreset] = useState(false);
+  const [presetName, setPresetName] = useState('');
+  const [savedPresetMsg, setSavedPresetMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocalFilters(filters);
+  }, [filters]);
 
   const topicsList = [
     { id: 'central_banks', label: 'Banques Centrales & Taux', icon: 'account_balance' },
@@ -25,84 +39,118 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
     { id: 'ma', label: 'Fusions & Acquisitions', icon: 'handshake' },
   ];
 
+  const updateBoth = (updated: FilterState) => {
+    setLocalFilters(updated);
+    onUpdateFilters(updated);
+  };
+
   const handleToggleAgency = (agency: 'reuters' | 'bloomberg' | 'afp') => {
-    const updated = {
+    updateBoth({
       ...localFilters,
       agencies: {
         ...localFilters.agencies,
         [agency]: !localFilters.agencies[agency],
       },
-    };
-    setLocalFilters(updated);
-    onUpdateFilters(updated);
+    });
   };
 
   const handleToggleTopic = (topicLabel: string) => {
     const active = localFilters.activeTopics.includes(topicLabel)
       ? localFilters.activeTopics.filter((t) => t !== topicLabel)
       : [...localFilters.activeTopics, topicLabel];
-    const updated = { ...localFilters, activeTopics: active };
-    setLocalFilters(updated);
-    onUpdateFilters(updated);
+    updateBoth({ ...localFilters, activeTopics: active });
   };
 
   const handleAddOperator = (op: string) => {
-    const updated = {
+    updateBoth({
       ...localFilters,
       keyword: localFilters.keyword ? `${localFilters.keyword} ${op} ` : `${op} `,
-    };
-    setLocalFilters(updated);
-    onUpdateFilters(updated);
+    });
   };
 
   const handleReset = () => {
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const fmt = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ');
     const initial: FilterState = {
       agencies: { reuters: true, bloomberg: true, afp: true },
       excludeThirdParty: true,
       keyword: '',
       timeWindow: '24h',
       sortMode: 'recent',
-      startDate: '2025-03-26 00:00',
-      endDate: '2025-03-27 15:42',
+      startDate: fmt(yesterday),
+      endDate: fmt(now),
       language: 'FR',
-      batchLimit: 50,
+      batchLimit: 25,
       activeTopics: ['Banques Centrales & Taux', 'Tech & IA'],
       urlSanitization: true,
     };
-    setLocalFilters(initial);
-    onUpdateFilters(initial);
+    updateBoth(initial);
   };
 
-  // Build the dynamic GDELT payload string
-  const activeDomains = [
-    localFilters.agencies.reuters ? 'domainis:reuters.com' : null,
-    localFilters.agencies.bloomberg ? 'domainis:bloomberg.com' : null,
-    localFilters.agencies.afp ? 'domainis:afp.com' : null,
-  ].filter(Boolean);
+  // Real query payload built directly by the GDELT service query builder
+  const gdeltQueryUrl = useMemo(() => buildGdeltQueryUrl(localFilters, true), [localFilters]);
+  const gdeltQueryPreview = useMemo(() => {
+    try {
+      const idx = gdeltQueryUrl.indexOf('?');
+      if (idx === -1) return gdeltQueryUrl;
+      const params = new URLSearchParams(gdeltQueryUrl.slice(idx + 1));
+      return Array.from(params.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join(' & ');
+    } catch {
+      return gdeltQueryUrl;
+    }
+  }, [gdeltQueryUrl]);
 
-  const domainQuery = activeDomains.length > 0 ? `(${activeDomains.join(' OR ')})` : 'domainis:*';
-  const keywordQuery = localFilters.keyword ? ` AND ("${localFilters.keyword}")` : ' AND ("taux BCE" OR "semi-conducteurs")';
-  const gdeltQuery = `query=${domainQuery}${keywordQuery} timespan:${localFilters.timeWindow} sort:${
-    localFilters.sortMode === 'recent' ? 'DateDesc' : 'ToneDesc'
-  } maxrecords:${localFilters.batchLimit} format:json`;
+  // Real count of currently loaded dispatches matching local filters
+  const localMatchingCount = useMemo(() => {
+    return activeDispatches.filter((d) => {
+      if (localFilters.excludeThirdParty && !d.isCanonical) return false;
+      if (d.agency === 'reuters' && !localFilters.agencies.reuters) return false;
+      if (d.agency === 'bloomberg' && !localFilters.agencies.bloomberg) return false;
+      if (d.agency === 'afp' && !localFilters.agencies.afp) return false;
+      if (localFilters.language === 'FR' && d.language !== 'fra') return false;
+      if (localFilters.language === 'EN' && d.language !== 'eng') return false;
+      if (localFilters.keyword.trim()) {
+        const q = localFilters.keyword.trim().toLowerCase();
+        if (
+          !d.title.toLowerCase().includes(q) &&
+          !d.excerpt.toLowerCase().includes(q) &&
+          !d.thematicTags.some((t) => t.toLowerCase().includes(q))
+        ) {
+          return false;
+        }
+      }
+      return true;
+    }).length;
+  }, [activeDispatches, localFilters]);
 
   const handleCopyQuery = () => {
-    navigator.clipboard?.writeText(gdeltQuery);
+    navigator.clipboard?.writeText(gdeltQueryUrl);
     setCopiedQuery(true);
     setTimeout(() => setCopiedQuery(false), 2000);
+  };
+
+  const handleSaveCurrentPreset = async () => {
+    if (!onSavePreset) return;
+    const saved = await onSavePreset(presetName, localFilters);
+    setPresetName('');
+    setSavedPresetMsg(`Préréglage « ${saved.name} » enregistré dans IndexedDB ✓`);
+    setTimeout(() => setSavedPresetMsg(null), 3000);
   };
 
   const activeAgencyCount = Object.values(localFilters.agencies).filter(Boolean).length;
 
   return (
     <div className="flex flex-col w-full max-w-3xl mx-auto px-3 sm:px-4 space-y-4 pb-28 pt-2">
-      {/* Title & Telemetry Header */}
+      {/* Title */}
       <div className="flex items-start justify-between gap-3 pt-1 pb-1">
         <div className="flex flex-col min-w-0">
           <div className="flex items-center gap-1.5 mb-0.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8] animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8]" />
             <span className="font-mono text-[11px] text-[#8ed5ff] uppercase tracking-widest font-semibold">
-              Moteur GDELT DOC 2.0 • Zéro tracking
+              Moteur GDELT DOC 2.0 • Requête à la validation
             </span>
           </div>
           <h1 className="font-['Newsreader'] text-xl sm:text-2xl text-[#dae2fd] font-semibold tracking-tight">
@@ -122,13 +170,17 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
         </button>
       </div>
 
-      {/* Telemetry Strip (Cache & Latency) */}
-      <div className="flex items-center justify-between px-3 py-2 rounded bg-[#131b2e] border border-[#222a3d] text-xs font-mono">
+      {/* Real Query Scope Strip (Zero invented throughput) */}
+      <div className="flex items-center justify-between px-3 py-2 rounded bg-[#131b2e] border border-[#222a3d] text-xs font-mono flex-wrap gap-2">
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-[16px] text-[#8ed5ff]">dns</span>
-          <span className="text-[#bdc8d1]">Index mondial synchronisé</span>
+          <span className="text-[#bdc8d1]">
+            Requête envoyée uniquement sur validation (cooldown 5s respecté)
+          </span>
         </div>
-        <span className="text-[#8ed5ff] font-semibold">18.4k docs / 10min</span>
+        <span className="text-[#8ed5ff] font-semibold">
+          {localMatchingCount} / {activeDispatches.length} chargées compatibles
+        </span>
       </div>
 
       {/* Section 1: Agences & Domaines Autorisés */}
@@ -160,12 +212,12 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
                   <span className="font-mono text-xs font-semibold text-[#dae2fd]">
                     reuters.com
                   </span>
-                  <span className="px-1.5 py-0.2 rounded text-[9px] font-mono uppercase tracking-wider font-bold bg-emerald-950/40 text-emerald-300">
-                    100% Vérifié
+                  <span className="px-1.5 py-0.2 rounded text-[9px] font-mono uppercase tracking-wider font-bold bg-[#222a3d] text-[#8ed5ff]">
+                    Filtre serveur GDELT
                   </span>
                 </div>
                 <span className="font-['Source_Serif_4'] text-xs text-[#bdc8d1] truncate">
-                  Flux direct international, géopolitique & finance
+                  Flux international, géopolitique & finance
                 </span>
               </div>
             </div>
@@ -188,8 +240,8 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
                   <span className="font-mono text-xs font-semibold text-[#dae2fd]">
                     bloomberg.com
                   </span>
-                  <span className="px-1.5 py-0.2 rounded text-[9px] font-mono uppercase tracking-wider font-bold bg-emerald-950/40 text-emerald-300">
-                    100% Vérifié
+                  <span className="px-1.5 py-0.2 rounded text-[9px] font-mono uppercase tracking-wider font-bold bg-[#222a3d] text-[#8ed5ff]">
+                    Filtre serveur GDELT
                   </span>
                 </div>
                 <span className="font-['Source_Serif_4'] text-xs text-[#bdc8d1] truncate">
@@ -213,15 +265,13 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
               />
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-[#dae2fd]">
-                    afp.com
-                  </span>
+                  <span className="font-mono text-xs font-semibold text-[#dae2fd]">afp.com</span>
                   <span className="px-1.5 py-0.2 rounded text-[9px] font-mono uppercase tracking-wider font-bold bg-amber-950/40 text-amber-300">
-                    Direct + Mention
+                    Volume public variable
                   </span>
                 </div>
                 <span className="font-['Source_Serif_4'] text-xs text-[#bdc8d1] truncate">
-                  Dépêches mondiales, terrain & factuel
+                  Dépêches publiques afp.com indexées par GDELT
                 </span>
               </div>
             </div>
@@ -239,20 +289,25 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
             </span>
             <div className="flex flex-col text-xs">
               <span className="font-['Geist'] text-[#dae2fd] font-semibold">
-                Exclure strictement les rediffusions & mentions tierces
+                Exclure strictement les rediffusions & domaines tiers (filtre client)
               </span>
               <span className="font-['Source_Serif_4'] text-[#bdc8d1] text-[11px]">
-                Rejette les agrégateurs et blogs citant les agences sans attribution canonique.
+                Rejette après normalisation tout article dont l’hôte exact n’appartient pas à reuters.com, bloomberg.com ou afp.com.
               </span>
             </div>
           </div>
           <button
-            onClick={() => {
-              const updated = { ...localFilters, excludeThirdParty: !localFilters.excludeThirdParty };
-              setLocalFilters(updated);
-              onUpdateFilters(updated);
-            }}
-            className={`w-10 h-6 flex items-center rounded-full p-1 cursor-pointer transition-colors ${
+            type="button"
+            role="switch"
+            aria-checked={localFilters.excludeThirdParty}
+            aria-label="Exclure les rediffusions tierces"
+            onClick={() =>
+              updateBoth({
+                ...localFilters,
+                excludeThirdParty: !localFilters.excludeThirdParty,
+              })
+            }
+            className={`w-10 h-6 flex items-center rounded-full p-1 cursor-pointer transition-colors shrink-0 ${
               localFilters.excludeThirdParty ? 'bg-[#38bdf8]' : 'bg-[#2d3449]'
             }`}
           >
@@ -279,7 +334,6 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           <span className="font-mono text-xs text-[#bdc8d1]">Lexique GDELT</span>
         </div>
 
-        {/* Keyword input */}
         <div className="relative flex items-center">
           <span className="material-symbols-outlined absolute left-3 text-[#bdc8d1] text-[18px]">
             search
@@ -287,21 +341,13 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           <input
             type="text"
             value={localFilters.keyword}
-            onChange={(e) => {
-              const updated = { ...localFilters, keyword: e.target.value };
-              setLocalFilters(updated);
-              onUpdateFilters(updated);
-            }}
+            onChange={(e) => updateBoth({ ...localFilters, keyword: e.target.value })}
             placeholder="ex: inflation, semi-conducteurs, taux BCE..."
             className="w-full h-11 pl-10 pr-20 bg-[#060e20] rounded-lg text-[#dae2fd] placeholder:text-[#87929a] font-mono text-xs focus:outline-none focus:bg-[#171f33] border border-[#222a3d] shadow-inner"
           />
           {localFilters.keyword && (
             <button
-              onClick={() => {
-                const updated = { ...localFilters, keyword: '' };
-                setLocalFilters(updated);
-                onUpdateFilters(updated);
-              }}
+              onClick={() => updateBoth({ ...localFilters, keyword: '' })}
               className="absolute right-2 px-2 py-1 rounded bg-[#222a3d] text-[#bdc8d1] hover:text-[#dae2fd] font-mono text-[10px]"
             >
               CLR ⌫
@@ -309,7 +355,6 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           )}
         </div>
 
-        {/* Boolean Operators */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
           <span className="font-['Geist'] text-[11px] uppercase tracking-wider text-[#bdc8d1] shrink-0 mr-1">
             Opérateurs:
@@ -325,10 +370,9 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           ))}
         </div>
 
-        {/* Topics Matrix */}
         <div className="flex flex-col gap-1.5 pt-1">
           <span className="font-['Geist'] text-[11px] uppercase tracking-wider text-[#bdc8d1]">
-            Faisceaux d'intérêt actifs
+            Faisceaux d'intérêt actifs (injectés si mot-clé libre vide)
           </span>
           <div className="flex flex-wrap gap-1.5">
             {topicsList.map((t) => {
@@ -366,7 +410,6 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           </span>
         </div>
 
-        {/* Time Window Buttons */}
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-lg bg-[#060e20] border border-[#222a3d]">
           {(['6h', '24h', '3d', '7d', '30d', 'manual'] as const).map((tw) => {
             const labels: Record<string, string> = {
@@ -381,11 +424,7 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
             return (
               <button
                 key={tw}
-                onClick={() => {
-                  const updated = { ...localFilters, timeWindow: tw };
-                  setLocalFilters(updated);
-                  onUpdateFilters(updated);
-                }}
+                onClick={() => updateBoth({ ...localFilters, timeWindow: tw })}
                 className={`py-2 text-center rounded font-['Geist'] text-xs transition-colors ${
                   isSelected
                     ? 'bg-[#8ed5ff] text-[#00354a] font-semibold shadow-sm'
@@ -398,37 +437,41 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           })}
         </div>
 
-        {/* ISO Date Boundary Inputs */}
-        <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-xs">
-          <div className="flex flex-col p-2.5 rounded bg-[#171f33] border border-[#222a3d]">
+        {/* Editable UTC Date Boundary Inputs (active when timeWindow === 'manual') */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 font-mono text-xs">
+          <label className="flex flex-col p-2.5 rounded bg-[#171f33] border border-[#222a3d] gap-1">
             <span className="text-[10px] text-[#bdc8d1] uppercase font-['Geist']">
-              Date Début (ISO UTC)
+              Date Début (UTC YYYY-MM-DD HH:mm)
             </span>
-            <div className="flex items-center justify-between mt-1 text-[#dae2fd] font-semibold">
-              <span>{localFilters.startDate}</span>
-              <span className="material-symbols-outlined text-[15px] text-[#8ed5ff]">
-                calendar_today
-              </span>
-            </div>
-          </div>
+            <input
+              type="text"
+              value={localFilters.startDate}
+              disabled={localFilters.timeWindow !== 'manual'}
+              onChange={(e) => updateBoth({ ...localFilters, startDate: e.target.value })}
+              placeholder="2026-12-01 00:00"
+              className="bg-[#060e20] px-2 py-1.5 rounded border border-[#222a3d] text-[#dae2fd] font-semibold focus:outline-none focus:border-[#38bdf8] disabled:opacity-50"
+            />
+          </label>
 
-          <div className="flex flex-col p-2.5 rounded bg-[#171f33] border border-[#222a3d]">
+          <label className="flex flex-col p-2.5 rounded bg-[#171f33] border border-[#222a3d] gap-1">
             <span className="text-[10px] text-[#bdc8d1] uppercase font-['Geist']">
-              Date Fin (ISO UTC)
+              Date Fin (UTC YYYY-MM-DD HH:mm)
             </span>
-            <div className="flex items-center justify-between mt-1 text-[#dae2fd] font-semibold">
-              <span>{localFilters.endDate}</span>
-              <span className="material-symbols-outlined text-[15px] text-[#8ed5ff]">
-                update
-              </span>
-            </div>
-          </div>
+            <input
+              type="text"
+              value={localFilters.endDate}
+              disabled={localFilters.timeWindow !== 'manual'}
+              onChange={(e) => updateBoth({ ...localFilters, endDate: e.target.value })}
+              placeholder="2026-12-13 23:59"
+              className="bg-[#060e20] px-2 py-1.5 rounded border border-[#222a3d] text-[#dae2fd] font-semibold focus:outline-none focus:border-[#38bdf8] disabled:opacity-50"
+            />
+          </label>
         </div>
 
-        {/* Sort Order Radio Group */}
+        {/* Sort Order */}
         <div className="flex flex-col gap-1.5 pt-1">
           <span className="font-['Geist'] text-[11px] uppercase tracking-wider text-[#bdc8d1]">
-            Mode de Tri des Dépêches
+            Mode de Tri GDELT
           </span>
           <div className="grid grid-cols-2 gap-2">
             <label className="flex items-center gap-2.5 p-3 rounded-lg bg-[#171f33] cursor-pointer select-none border border-[#222a3d]">
@@ -436,11 +479,7 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
                 type="radio"
                 name="sort-order"
                 checked={localFilters.sortMode === 'recent'}
-                onChange={() => {
-                  const updated = { ...localFilters, sortMode: 'recent' as const };
-                  setLocalFilters(updated);
-                  onUpdateFilters(updated);
-                }}
+                onChange={() => updateBoth({ ...localFilters, sortMode: 'recent' })}
                 className="w-4 h-4 text-[#38bdf8] accent-[#38bdf8] cursor-pointer"
               />
               <div className="flex flex-col min-w-0">
@@ -458,20 +497,14 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
                 type="radio"
                 name="sort-order"
                 checked={localFilters.sortMode === 'relevance'}
-                onChange={() => {
-                  const updated = { ...localFilters, sortMode: 'relevance' as const };
-                  setLocalFilters(updated);
-                  onUpdateFilters(updated);
-                }}
+                onChange={() => updateBoth({ ...localFilters, sortMode: 'relevance' })}
                 className="w-4 h-4 text-[#38bdf8] accent-[#38bdf8] cursor-pointer"
               />
               <div className="flex flex-col min-w-0">
                 <span className="font-['Geist'] text-xs text-[#dae2fd] font-semibold">
-                  Score Tone / Rel
+                  Tone / Impact
                 </span>
-                <span className="font-mono text-[10px] text-[#bdc8d1]">
-                  Pertinence lexicale
-                </span>
+                <span className="font-mono text-[10px] text-[#bdc8d1]">ToneDesc GDELT</span>
               </div>
             </label>
           </div>
@@ -484,12 +517,9 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-[18px] text-[#8ed5ff]">tune</span>
             <h2 className="font-['Geist'] text-xs uppercase font-bold tracking-wider text-[#dae2fd]">
-              Paramètres D'Ingestion & Sécurité
+              Paramètres d'Ingestion & Sécurité
             </h2>
           </div>
-          <span className="font-mono text-xs text-emerald-400 font-semibold">
-            PWA Offline OK
-          </span>
         </div>
 
         {/* Language Selector */}
@@ -499,18 +529,14 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
               translate
             </span>
             <span className="font-['Geist'] text-xs text-[#dae2fd] font-semibold">
-              Langues Cibles
+              Langues Cibles (GDELT sourcelang)
             </span>
           </div>
           <div className="flex items-center gap-1 font-mono text-xs">
             {(['FR', 'EN', 'ALL'] as const).map((l) => (
               <button
                 key={l}
-                onClick={() => {
-                  const updated = { ...localFilters, language: l };
-                  setLocalFilters(updated);
-                  onUpdateFilters(updated);
-                }}
+                onClick={() => updateBoth({ ...localFilters, language: l })}
                 className={`px-2.5 py-1 rounded font-bold transition-colors ${
                   localFilters.language === l
                     ? 'bg-[#8ed5ff] text-[#00354a]'
@@ -528,48 +554,24 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-[18px] text-[#8ed5ff]">dataset</span>
             <span className="font-['Geist'] text-xs text-[#dae2fd] font-semibold">
-              Plafond par requête
+              Plafond par requête (maxrecords)
             </span>
           </div>
           <div className="flex items-center gap-1 font-mono text-xs">
             {[25, 50, 100].map((num) => (
               <button
                 key={num}
-                onClick={() => {
-                  const updated = { ...localFilters, batchLimit: num };
-                  setLocalFilters(updated);
-                  onUpdateFilters(updated);
-                }}
+                onClick={() => updateBoth({ ...localFilters, batchLimit: num })}
                 className={`px-2.5 py-1 rounded font-bold transition-colors ${
                   localFilters.batchLimit === num
                     ? 'bg-[#8ed5ff] text-[#00354a]'
                     : 'bg-[#222a3d] text-[#bdc8d1] hover:text-[#dae2fd]'
                 }`}
               >
-                {num === 50 ? '50 max' : num}
+                {num === 100 ? '100 max' : num}
               </button>
             ))}
           </div>
-        </div>
-
-        {/* URL Anti-Tracking Sanitizer */}
-        <div className="flex items-center justify-between p-3 rounded-lg bg-[#131b2e] border border-[#222a3d]">
-          <div className="flex items-center gap-2.5 min-w-0 pr-2">
-            <span className="material-symbols-outlined text-[18px] text-emerald-400 shrink-0">
-              verified_user
-            </span>
-            <div className="flex flex-col text-xs">
-              <span className="font-['Geist'] text-[#dae2fd] font-semibold">
-                Assainissement URL anti-tracking
-              </span>
-              <span className="font-['Source_Serif_4'] text-[#bdc8d1] text-[11px]">
-                Suppression automatique des tags utm_*, fbclid, cmpid et balises télémétriques.
-              </span>
-            </div>
-          </div>
-          <span className="material-symbols-outlined text-[20px] text-emerald-400 shrink-0">
-            check_circle
-          </span>
         </div>
 
         {/* Live GDELT Query Terminal Preview */}
@@ -578,7 +580,7 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#38bdf8]" />
               <span className="font-mono text-[10px] uppercase tracking-wider text-[#bdc8d1]">
-                Aperçu Payload API GDELT 2.0
+                Payload réel envoyé à /api/gdelt
               </span>
             </div>
             <button
@@ -588,38 +590,89 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
               <span className="material-symbols-outlined text-[13px]">
                 {copiedQuery ? 'done' : 'content_copy'}
               </span>
-              <span>{copiedQuery ? 'Copié !' : 'Copier'}</span>
+              <span>{copiedQuery ? 'Copié !' : 'Copier URL'}</span>
             </button>
           </div>
           <code className="font-mono text-[11px] leading-relaxed text-[#c4e7ff] break-all bg-[#171f33]/60 p-2 rounded block select-all">
-            {gdeltQuery}
+            {gdeltQueryPreview}
           </code>
         </div>
       </section>
 
-      {/* Sticky Bottom Actions Container */}
+      {/* Section 5: Préréglages persistés dans IndexedDB */}
+      <section className="flex flex-col gap-2 p-3 rounded-xl bg-[#131b2e] border border-[#222a3d]">
+        <div className="flex items-center justify-between">
+          <span className="font-['Geist'] text-xs font-bold uppercase tracking-wider text-[#dae2fd]">
+            Préréglages sauvegardés ({presets.length})
+          </span>
+          <span className="font-mono text-[10px] text-[#8ed5ff]">IndexedDB · presets</span>
+        </div>
+
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={presetName}
+            onChange={(e) => setPresetName(e.target.value)}
+            placeholder="Nom du préréglage (ex: BCE & Taux FR)..."
+            className="flex-1 h-9 px-3 rounded bg-[#060e20] border border-[#222a3d] font-mono text-xs text-[#dae2fd] placeholder:text-[#87929a] focus:outline-none focus:border-[#38bdf8]"
+          />
+          <button
+            onClick={handleSaveCurrentPreset}
+            disabled={!onSavePreset}
+            className="h-9 px-3 rounded bg-[#171f33] hover:bg-[#222a3d] text-[#ffb690] font-['Geist'] text-xs font-semibold flex items-center gap-1.5 border border-[#222a3d] disabled:opacity-50"
+          >
+            <span className="material-symbols-outlined text-[15px]">bookmark_add</span>
+            <span>Enregistrer</span>
+          </button>
+        </div>
+
+        {savedPresetMsg && (
+          <div className="p-2 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[11px] border border-emerald-400/30">
+            {savedPresetMsg}
+          </div>
+        )}
+
+        {presets.length > 0 && (
+          <div className="flex flex-col gap-1.5 pt-1">
+            {presets.map((preset) => (
+              <div
+                key={preset.id}
+                className="flex items-center justify-between gap-2 p-2 rounded bg-[#171f33] border border-[#222a3d]"
+              >
+                <button
+                  onClick={() => updateBoth(preset.filters)}
+                  className="flex-1 text-left min-w-0"
+                >
+                  <span className="font-['Geist'] text-xs font-semibold text-[#dae2fd] block truncate hover:text-[#8ed5ff]">
+                    {preset.name}
+                  </span>
+                  <span className="font-mono text-[10px] text-[#87929a]">
+                    {preset.filters.language} · {preset.filters.timeWindow} · max {preset.filters.batchLimit}
+                  </span>
+                </button>
+                {onDeletePreset && (
+                  <button
+                    onClick={() => onDeletePreset(preset.id)}
+                    aria-label={`Supprimer préréglage ${preset.name}`}
+                    className="p-1.5 rounded text-[#87929a] hover:text-[#ffb4ab] hover:bg-[#222a3d]"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Primary Apply Action */}
       <div className="flex flex-col gap-2 pt-2">
         <button
-          onClick={onApply}
+          onClick={() => onApply(localFilters)}
           className="w-full h-12 flex items-center justify-center gap-2 rounded-lg bg-[#38bdf8] hover:bg-[#8ed5ff] text-[#004965] font-['Geist'] text-sm font-bold shadow-lg transition-transform active:scale-[0.99]"
         >
           <span className="material-symbols-outlined text-[20px]">search_check</span>
-          <span>Appliquer les filtres (38 dépêches estimées)</span>
-        </button>
-
-        <button
-          onClick={() => {
-            setSavedPreset(true);
-            setTimeout(() => setSavedPreset(false), 2500);
-          }}
-          className="w-full h-10 flex items-center justify-center gap-2 rounded-lg bg-[#171f33] hover:bg-[#222a3d] text-[#dae2fd] font-['Geist'] text-xs font-semibold transition-colors border border-[#222a3d]"
-        >
-          <span className="material-symbols-outlined text-[16px] text-[#ffb690]">
-            {savedPreset ? 'check' : 'bookmark_add'}
-          </span>
-          <span>
-            {savedPreset ? 'Préréglage mémorisé dans IndexedDB ✓' : "Enregistrer comme préréglage d'alerte"}
-          </span>
+          <span>Appliquer les filtres et actualiser le flux</span>
         </button>
       </div>
     </div>

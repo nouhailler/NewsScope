@@ -1,49 +1,63 @@
-# NewsScope Wire — Terminal de Dépêches Internationales & Géopolitiques
+# NewsScope Wire — Terminal de Dépêches Internationales & Géopolitiques (V2)
 
-NewsScope Wire est un téléscripteur d'actualité financière et géopolitique en temps réel conçu pour les journalistes, analystes macro-économiques et professionnels de l'information. L'application agrège et normalise les flux d'agences de presse mondiales (Reuters, Bloomberg, AFP) via l'API publique **GDELT Global Online News Graph (DOC 2.0)** avec persistance souveraine **IndexedDB** et résilience hors-ligne **Progressive Web App (PWA)**.
+NewsScope Wire est un téléscripteur d'actualité financière et géopolitique conçu pour les journalistes, analystes macro-économiques et professionnels de l'information. L'application agrège et normalise les flux d'agences de presse mondiales (Reuters, Bloomberg, AFP) via l'API publique **GDELT Global Online News Graph (DOC 2.0)**, avec proxy compatible **Cloudflare Pages Functions** et **Node/Express**, stockage souverain **IndexedDB (`NewsScope_v1` v2)** et résilience **Progressive Web App (PWA)**.
 
 ---
 
-## ⚡ Caractéristiques Principales
+## ⚡ Caractéristiques Principales (V2)
 
-- **Connecteur Réel GDELT DOC 2.0 :** Interrogation de l'API avec verrou anti-concurrence, temporisation minimale (cooldown 5 secondes), gestion explicite des codes HTTP (200, 429 Too Many Requests, 404 proxy fallback) et protection contre les timeouts (8.5s via `AbortController`).
-- **Séparation Stricte des Modes :** 
-  - **Flux Direct :** Affiche uniquement les dépêches reçues en direct (aucun repli silencieux vers le mock dans la liste ou dans la vue détail).
-  - **Mode Démonstration :** Affiche uniquement le jeu de données fictif avec bandeau d'avertissement permanent.
-  - **Mode Hors-Ligne :** Affiche uniquement les articles réellement archivés dans la base locale `NewsScope_v1`.
-- **Hygiène & Anti-Tracking :** Décapage automatique de tous les paramètres d'attribution publicitaire (`utm_*`, `fbclid`, `gclid`, `cmpid`, `taid`).
-- **Provenance & Attribution Stricte :** Détection stricte des noms d'hôte (`hostname`), validation contre les domaines spoofés (`reuters.com.example.org`), classement des domaines tiers en `other` (sans défaut erroné vers AFP) et étiquetage systématique des mentions tierces.
-- **Hachage Cryptographique FIPS 180-4 :** Calcul d'empreinte SHA-256 standard opérant sur des octets UTF-8 pour supporter l'Unicode et les titres accentués.
-- **Stockage Souverain IndexedDB :** Base locale `NewsScope_v1` (`dispatches` & `favorites`). Zéro cookie, zéro télémétrie tierce, initialisation à vide (`[]`).
-- **Indicateur de Date, Heure & Fraîcheur :** Horodatage UTC exact, jour de parution et calcul de fraîcheur (<1h, <6h, Aujourd'hui, Hier, Archive, Démo). Gestion transparente des dates absentes ou invalides.
-- **PWA & Résilience Hors-Ligne :** Manifeste Web, Service Worker avec stratégie Cache-First pour les assets et Network-First pour l'API, installable sur ordinateur et mobile.
-- **Serveur Production & Proxy Inclus (`server.ts`) :** Serveur Express prêt au déploiement avec proxy `/api/gdelt`, cache mémoire (TTL 60s), en-têtes CORS et distribution statique.
-- **Export & Portabilité :** Export complet des favoris en JSON RFC 8259 et rapport d'audit d'architecture en Markdown.
+- **Connecteur Réel GDELT DOC 2.0 (`src/services/gdeltService.ts`) :**
+  - Verrou anti-concurrence (`isRequestInProgress`), garde contre les réponses obsolètes (`latestRequestSeq` + `AbortController` externe) et timeout client 12 s.
+  - Temporisation minimale (cooldown 5 s) et respect strict de l'en-tête HTTP `Retry-After` en cas de `429 Too Many Requests`.
+  - Retry borné avec backoff exponentiel + jitter uniquement sur erreurs transitoires (`502` / `503` / `504` / timeout).
+  - Détection du fallback HTML SPA sur `/api/gdelt` et diagnostic transparent des erreurs CORS / réseau / proxy / JSON invalide.
+- **Double Architecture Proxy (Cloudflare Pages + Node/Express) :**
+  - **Edge Cloudflare Pages (`functions/api/gdelt.ts`) :** Validation stricte des paramètres via `shared/gdeltProxy.ts`, cache Edge (`caches.default`, 60 s), timeout 9,5 s, forwarding `429` + `Retry-After`, routage via `public/_routes.json` et `wrangler.toml`.
+  - **Serveur Node/Express (`server.ts`) :** Proxy `/api/gdelt` avec cache mémoire (60 s), anti-rafale serveur (5 s), distribution statique `dist/` et réponse `404` JSON sur toute route `/api/*` inconnue.
+- **Séparation Stricte des Modes & Provenances :**
+  - **Flux Direct (`live`) :** Affiche uniquement les dépêches reçues de GDELT (aucun repli silencieux vers la démo dans la liste ou la vue détail ; conservation des dépêches déjà chargées en cas d'erreur réseau/429 ultérieure).
+  - **Mode Démonstration (`demo`) :** Jeu fictif (`isMock: true`, `provenance: 'demo'`) clairement signalé par un bandeau permanent, avec favoris isolés dans `demo_favorites`.
+  - **Mode Hors-Ligne (`offline`) :** Affiche uniquement les archives et le cache réel stockés dans IndexedDB (rejet strict de toute entrée `isMock: true` dans les stores réels).
+- **Stockage Souverain IndexedDB (`NewsScope_v1`, version 2) :**
+  - Stores distincts : `dispatches` (cache temporaire TTL 24 h / borne LRU 250 entrées), `archives` (conservation pérenne), `favorites` (favoris réels), `demo_favorites` (isolé), `presets` (préréglages de filtres persistants).
+  - Migration automatique non destructive v1 → v2 avec nettoyage des éventuelles données de démo héritées.
+- **Filtres Réels & Préréglages (`FiltresView.tsx` & `FluxDirectView.tsx`) :**
+  - Agences (`Reuters`, `Bloomberg`, `AFP`), mots-clés booléens, sujets thématiques (`TOPIC_QUERY_MAP`), langue (`FR` / `EN` / `ALL`), fenêtre temporelle (`24h` / `7j` / `30j` / `manual` avec dates UTC), tri (`recent` / `relevance`), limite par lot et filtrage client `excludeThirdParty`.
+  - Édition locale sans rafale réseau jusqu'à validation explicite (`Appliquer les filtres`).
+- **Transparence & Intégrité Cryptographique :**
+  - Décapage déterministe des traceurs d'URL (`utm_*`, `fbclid`, `gclid`, `cmpid`, `taid`, etc.) et ouverture sortante via `cleanedUrl`.
+  - Hachage SHA-256 FIPS 180-4 vérifiable en direct dans `DetailView` et `JsonInspectorModal`.
+  - Sonde réseau et diagnostics système réels dans `NetworkDiagnosticDrawer` et `AProposView` (zéro donnée télémétrique fabriquée).
 
 ---
 
 ## 🚀 Démarrage Rapide
 
 ```bash
-# Installation reproductible (validée avec lockfile)
+# Installation reproductible (avec package-lock.json)
 npm ci
 
-# Lancement du serveur local de développement
+# Développement local (proxy Vite /api/gdelt)
 npm run dev
 
-# Ou lancement du serveur de production full-stack
+# Build de production statique (génère dist/)
 npm run build
+
+# Serveur Node.js full-stack (dist/ + /api/gdelt)
 npm start
+
+# Ou prévisualisation Cloudflare Pages locale avec Edge Function
+npx wrangler pages dev dist
 ```
 
-L'application est disponible sur `http://localhost:3000`.
+L'application est disponible sur `http://localhost:3000` en développement/Express, ou `http://localhost:8788` via `wrangler pages dev`.
 
 ---
 
 ## 🧪 Tests & Qualité
 
 ```bash
-# Exécution de la suite complète de 45 tests automatisés (6 suites)
+# Suite complète : 63 tests automatisés sur 9 suites (unitaires, IDB, proxy Express/CF, React UI)
 npm test
 
 # Validation stricte des types TypeScript
@@ -51,19 +65,24 @@ npm run lint
 
 # Compilation de production Vite
 npm run build
+
+# Tests E2E Playwright (nécessite un binaire Chromium installé localement)
+npm run test:e2e
 ```
 
 ---
 
-## 📚 Documentation Détaillée
+## 📚 Documentation & Rapports
 
-- [Statut d'Implémentation & Matrice d'Audit (`docs/IMPLEMENTATION_STATUS.md`)](./docs/IMPLEMENTATION_STATUS.md)
-- [Rapport de Faisabilité Technique GDELT (`docs/FEASIBILITY_REPORT.md`)](./docs/FEASIBILITY_REPORT.md)
+- [Provenance & Cycle de Vie des Données (`docs/DATA_PROVENANCE.md`)](./docs/DATA_PROVENANCE.md)
+- [Statut d'Implémentation V2 (`docs/IMPLEMENTATION_STATUS.md`)](./docs/IMPLEMENTATION_STATUS.md)
 - [Architecture Système (`docs/ARCHITECTURE.md`)](./docs/ARCHITECTURE.md)
-- [Sources d'Information & Cadre Légal (`docs/SOURCES.md`)](./docs/SOURCES.md)
-- [Guide de Déploiement & Configuration Edge (`docs/DEPLOYMENT.md`)](./docs/DEPLOYMENT.md)
+- [Guide de Déploiement Cloudflare Pages & Node (`docs/DEPLOYMENT.md`)](./docs/DEPLOYMENT.md)
 - [Guide de Validation & Tests (`docs/TESTING.md`)](./docs/TESTING.md)
+- [Rapport de Faisabilité Technique GDELT (`docs/FEASIBILITY_REPORT.md`)](./docs/FEASIBILITY_REPORT.md)
+- [Sources d'Information & Cadre Légal (`docs/SOURCES.md`)](./docs/SOURCES.md)
 - [Charte de Confidentialité (`docs/PRIVACY.md`)](./docs/PRIVACY.md)
+- [Rapports d'Évolution V2 (`reports/evolution-v2/RAPPORT_EVOLUTION.md`)](./reports/evolution-v2/RAPPORT_EVOLUTION.md)
 
 ---
 

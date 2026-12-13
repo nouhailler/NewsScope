@@ -8,7 +8,7 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {
@@ -23,7 +23,7 @@ export default defineConfig(() => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api\/gdelt/, ''),
           headers: {
-            'User-Agent': 'NewsScope/1.4.2 (GDELT-Proxy)',
+            'User-Agent': 'NewsScope/2.0.0 (GDELT-Proxy)',
           },
         },
       },

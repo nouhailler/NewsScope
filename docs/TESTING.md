@@ -1,94 +1,73 @@
-# Guide de Validation & Tests Automatisés
+# Guide de Validation & Tests Automatisés — NewsScope Wire (V2)
 
-## 1. Stratégie de Test & Intégrité des Données
+## 1. Stratégie de Test Multi-Niveaux
 
-La suite de tests automatisés de NewsScope Wire garantit l'intégrité bout-en-bout de la chaîne de traitement sans aucune fabrication de données. Elle comprend **45 tests unitaires et d'intégration répartis sur 6 suites** exécutées nativement par Node.js :
+La suite de tests automatisés de NewsScope Wire V2 couvre les utilitaires métier, la sécurité de provenance, la résilience proxy/client, la persistance IndexedDB v2 et les parcours React complets sous DOM simulé (`jsdom` + `fake-indexeddb`).
 
-- **1. Gestion des dates & fraîcheur (`tests/dateUtils.test.ts` — 6 tests) :**
-  - Calcul déterministe des tranches de fraîcheur (< 1 heure, < 6 heures, Aujourd'hui, Hier, Archive).
-  - Étiquetage transparent et badge d'avertissement pour les données fictives (`isMock: true`).
-  - Gestion explicite des dates absentes sans repli vers `Date.now()`.
-  - Gestion explicite des chaînes de date invalides avec drapeau `hasInvalidDate: true`.
+### A. Suite automatisée Node.js (`npm test` — 63 tests / 9 suites)
 
-- **2. Construction de requêtes & filtres (`tests/filters.test.ts` — 4 tests) :**
-  - Construction d'URL GDELT DOC 2.0 multi-agences avec proxy `/api/gdelt`.
-  - Exclusion sélective des agences désactivées par l'utilisateur.
-  - Injection des contraintes textuelles et opérateurs booléens.
-  - Bascule du mode de tri (`DateDesc` pour chronologique vs `ToneDesc` pour pertinence).
-
-- **3. Normalisation, Provenance & SHA-256 (`tests/gdeltNormalizer.test.ts` — 13 tests) :**
-  - Extraction stricte du nom d'hôte (`extractHostname`) nettoyant protocoles, ports et préfixes `www.`.
-  - Validation des domaines légitimes et sous-domaines officiels (`isLegitimateAgencyDomain`).
-  - Tests négatifs de sécurité contre les attaques par spoofing (`reuters.com.example.org`, `fake-bloomberg.com`, `notreuters.com`, `afp.com.malicious.net`).
-  - Validation stricte des protocoles HTTP / HTTPS (`isValidHttpUrl`).
-  - Attribution canonique des agences officielles (Reuters, Bloomberg, AFP).
-  - Attribution transparente des domaines inconnus à `agency: 'other'` (sans défaut erroné vers AFP).
-  - Parsing des dates GDELT 14 caractères (`YYYYMMDDHHMMSS`).
-  - Détection et signalement des dates invalides.
-  - Hachage cryptographique FIPS 180-4 SHA-256 authentique testé sur :
-    - Vecteur standard chaîne vide `""`
-    - Vecteur standard `"abc"`
-    - Titre français accentué UTF-8 (`BCE : Christine Lagarde confirme l'accélération...`)
-    - Chaîne Unicode complexe avec idéogrammes et emojis
-  - Rejet des articles dépourvus d'URL HTTP valide.
-  - Conservation du domaine réel (`sourceDomain`) et distinction stricte de l'empreinte cryptographique (`sha256`) et de l'identifiant applicatif (`id`).
-
-- **4. Connecteur temps réel GDELT (`tests/gdeltService.test.ts` — 7 tests) :**
-  - Ingestion d'une réponse HTTP 200 avec tableau d'articles.
-  - Traitement transparent de la limitation de débit HTTP 429 avec alerte et temps d'attente.
-  - Traitement sans plantage des réponses non-JSON ou corrompues.
-  - Traitement des réponses retournant un tableau d'articles vide.
-  - Traitement immédiat des dépassements de délai réseau (`AbortError` / timeout 8,5s).
-  - Verrou anti-concurrence empêchant les requêtes simultanées en vol (`isRequestInProgress`).
-  - Repli direct et diagnostic lorsque le proxy de développement renvoie HTTP 404.
-
-- **5. Séparation des modes & Isolation du détail (`tests/modeSeparation.test.ts` — 7 tests) :**
-  - Flux direct vide : renvoie une liste strictement vide sans repli silencieux vers le mock.
-  - Cache hors-ligne vide : renvoie une liste strictement vide sans repli silencieux vers le mock.
-  - Mode démo : renvoie strictement les données synthétiques avec drapeau `isMock: true`.
-  - Vue détail sur flux vide : résout vers `null` et non vers le premier article de démo.
-  - Vue détail sur cache vide : résout vers `null` et affiche l'état vide explicite.
-  - Pool des favoris : n'inclut aucune dépêche fictive en mode direct ou hors-ligne.
-  - Transitions entre modes : bascule étanche des flux sans contamination croisée.
-
-- **6. Assainissement d'URL & Stockage (`tests/storage.test.ts` — 8 tests) :**
-  - Décapage des paramètres d'attribution publicitaire (`utm_*`, `fbclid`, `gclid`, `cmpid`, `taid`).
-  - Préservation des paramètres utiles de recherche (`q`, `id`, `page`).
-  - Tolérance aux URL malformées ou partielles sans exception non gérée.
-  - Calcul et formatage de la taille allouée dans le stockage local.
-  - Initialisation de la liste des favoris avec un tableau strictement vide (`[]`).
-  - Déduplication d'articles identiques portant des jetons de tracking différents.
-  - Intégrité de l'ajout, retrait et persistance des favoris.
+1. **`tests/dateUtils.test.ts` (6 tests) :**
+   - Tranches de fraîcheur (`< 1h`, `< 6h`, `Hier`), drapeau `isMock`, dates vides ou invalides sans repli vers `Date.now()`.
+2. **`tests/filters.test.ts` (4 tests) :**
+   - Construction d'URL GDELT DOC 2.0 multi-agences, exclusion d'agences, injection de mots-clés et bascule de tri `DateDesc` / `ToneDesc`.
+3. **`tests/gdeltIntegration.test.ts` (6 tests) :**
+   - `buildGdeltQueryUrl` complet (langue, `activeTopics`, syntaxe booléenne, dates UTC `manual` vers `startdatetime`/`enddatetime`).
+   - Retry borné sur `504`, respect de `Retry-After` sur `429`, annulation externe `AbortController`.
+   - Tests HTTP réels du serveur Express (`server.ts`) : validation `400`, cache `MISS`/`HIT`, forwarding `429`, réponse `404` JSON sur route `/api/*` inconnue.
+   - Tests unitaires directs de la Cloudflare Pages Function (`functions/api/gdelt.ts`) : `OPTIONS`, validation, cache `caches.default`, `429` et `502` sur réponse non-JSON.
+4. **`tests/gdeltNormalizer.test.ts` (13 tests) :**
+   - Extraction d'hôte, détection anti-spoofing (`reuters.com.example.org`, `fake-bloomberg.com`), classement `other`, rejet des URL non-HTTP, dates GDELT et vecteurs FIPS 180-4 SHA-256.
+5. **`tests/gdeltService.test.ts` (7 tests) :**
+   - Ingestion `200 OK`, gestion `429`, JSON invalide, tableau vide, timeout `AbortError`, verrou anti-concurrence et repli direct sur `404` proxy.
+6. **`tests/indexedDB.integration.test.ts` (9 tests — `fake-indexeddb`) :**
+   - Migration v1 → v2 nettoyant les entrées `isMock` des stores réels et isolant les favoris `doc_*`.
+   - Rejet strict des articles fictifs dans `dispatches`, `archives` et `favorites`.
+   - Isolation stricte de `demo_favorites`.
+   - Expiration TTL 24 h et borne LRU 250 entrées sur le cache tout en préservant les `archives`.
+   - `purgeCacheOnly`, suppression unitaire cache/archive, CRUD complet des `presets`, diagnostics réels et export JSON.
+7. **`tests/modeSeparation.test.ts` (7 tests) :**
+   - Isolation des flux `live`, `offline` et `demo` sans fuite vers la liste ou la vue détail.
+8. **`tests/storage.test.ts` (8 tests) :**
+   - Assainissement `sanitizeUrl`, déduplication canonique, calcul réel `calculateStorageSize` en octets UTF-8 et intégrité des favoris.
+9. **`tests/appIntegration.test.tsx` (3 tests — `@testing-library/react` + `jsdom` + `fake-indexeddb`) :**
+   - Parcours complet `App` : rendu GDELT en direct, filtrage `excludeThirdParty`, épinglage favori réel, isolation favori Démo, vérification mode `offline` sans fuite Démo, conservation des dépêches lors d'un `429` ultérieur.
+   - Édition de filtres dans `FiltresView` sans tempête de requêtes avant clic `Appliquer`, et sauvegarde réelle de préréglage IndexedDB.
+   - Vérification SHA-256 FIPS 180-4 en direct dans `DetailView`, suppression réelle du cache et filtrage dynamique sans valeurs fabriquées dans `JsonInspectorModal`.
 
 ---
 
 ## 2. Exécution des Tests
 
 ```bash
-# Lancement de la suite complète avec tsx et le test runner natif Node.js
+# 1. Suite automatisée complète (unitaires, IDB, proxy & React UI)
 npm test
+
+# 2. Vérification stricte TypeScript
+npm run lint
+
+# 3. Compilation de production
+npm run build
 ```
 
-Résultats réels exécutés :
-```text
-1..6
-# tests 45
-# suites 6
-# pass 45
-# fail 0
-# cancelled 0
-# skipped 0
-# todo 0
-```
+Résultat vérifié le 13 décembre 2026 : `63/63` tests passés sur `9` suites (`0` échec), `tsc --noEmit` code `0`, `vite build` code `0`.
 
 ---
 
-## 3. Test de Faisabilité Réseau Direct
+## 3. Suite End-to-End Playwright (`tests/e2e/newsscope.spec.ts`)
 
-Le script `scripts/feasibility-check.mjs` permet d'auditer en direct la connectivité vers l'API GDELT :
+Une suite E2E Playwright est configurée (`playwright.config.ts`, script `npm run test:e2e`) pour tester dans un navigateur Chromium réel contre le build `dist/` servi par Express :
+- Flux live avec interception `/api/gdelt`, filtrage, favoris et séparation stricte Démo / Hors-Ligne.
+- Enregistrement et réponse offline du Service Worker (`public/sw.js`).
+- Préservation des articles et affichage d'erreur en cas de `429` réseau.
+
+**Note d'environnement :** L'exécution de Playwright requiert le téléchargement préalable du binaire Chromium (`npx playwright install chromium`), non disponible dans ce conteneur isolé.
+
+---
+
+## 4. Test de Connectivité Réelle GDELT
 
 ```bash
 node scripts/feasibility-check.mjs
 ```
 
-Le rapport d'exécution est écrit dans `reports/feasibility-latest.json` et analysé dans `docs/FEASIBILITY_REPORT.md`.
+Écrit les résultats mesurés sans modification dans `reports/feasibility-latest.json`. Lors de l'exécution du 13/12/2026 à 20:42 UTC depuis l'IP du conteneur, les 3 domaines (`afp.com`, `reuters.com`, `bloomberg.com`) ont reçu `HTTP 429 Too Many Requests` de GDELT.

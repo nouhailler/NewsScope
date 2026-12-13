@@ -1,7 +1,7 @@
 {
   "metadata": {
-    "generated_at": "2026-10-28T11:12:36.617Z",
-    "node_version": "v22.23.4",
+    "generated_at": "2026-12-13T20:42:44.612Z",
+    "node_version": "v22.23.5",
     "api_endpoint": "https://api.gdeltproject.org/api/v2/doc/doc",
     "cooldown_between_requests_ms": 6000
   },
@@ -15,10 +15,10 @@
     "afp.com": {
       "domain": "afp.com",
       "query_url": "https://api.gdeltproject.org/api/v2/doc/doc?query=domainis:afp.com&mode=artlist&maxrecords=10&format=json",
-      "timestamp": "2026-10-28T11:12:36.618Z",
+      "timestamp": "2026-12-13T20:42:44.612Z",
       "http_status": 429,
       "status_text": "Too Many Requests",
-      "response_time_ms": 11200,
+      "response_time_ms": 8785,
       "success": false,
       "error": "HTTP 429 Rate Limit Détecté: Please limit requests to one every 5 seconds or contact kalev.leetaru5@gmail.com for larger queries. All high-traffic users should switch to our ngrams dataset: https://blog.gdeltproject.org/using-the-new-web-ngrams-dataset-to-find-relevant-coverage/. For trend analysis, please see our daily newsletter briefings: https://blog.gdeltproject.org/announcing-our-new-daily-todays-trends-on-capitol-hill-todays-media-trends-newsletter-briefings/.",
       "rate_limited": true,
@@ -36,10 +36,10 @@
     "reuters.com": {
       "domain": "reuters.com",
       "query_url": "https://api.gdeltproject.org/api/v2/doc/doc?query=domainis:reuters.com&mode=artlist&maxrecords=10&format=json",
-      "timestamp": "2026-10-28T11:12:53.823Z",
+      "timestamp": "2026-12-13T20:42:59.403Z",
       "http_status": 429,
       "status_text": "Too Many Requests",
-      "response_time_ms": 9683,
+      "response_time_ms": 9285,
       "success": false,
       "error": "HTTP 429 Rate Limit Détecté: Please limit requests to one every 5 seconds or contact kalev.leetaru5@gmail.com for larger queries. All high-traffic users should switch to our ngrams dataset: https://blog.gdeltproject.org/using-the-new-web-ngrams-dataset-to-find-relevant-coverage/. For trend analysis, please see our daily newsletter briefings: https://blog.gdeltproject.org/announcing-our-new-daily-todays-trends-on-capitol-hill-todays-media-trends-newsletter-briefings/.",
       "rate_limited": true,
@@ -57,10 +57,10 @@
     "bloomberg.com": {
       "domain": "bloomberg.com",
       "query_url": "https://api.gdeltproject.org/api/v2/doc/doc?query=domainis:bloomberg.com&mode=artlist&maxrecords=10&format=json",
-      "timestamp": "2026-10-28T11:13:09.512Z",
+      "timestamp": "2026-12-13T20:43:14.692Z",
       "http_status": 429,
       "status_text": "Too Many Requests",
-      "response_time_ms": 9708,
+      "response_time_ms": 8296,
       "success": false,
       "error": "HTTP 429 Rate Limit Détecté: Please limit requests to one every 5 seconds or contact kalev.leetaru5@gmail.com for larger queries. All high-traffic users should switch to our ngrams dataset: https://blog.gdeltproject.org/using-the-new-web-ngrams-dataset-to-find-relevant-coverage/. For trend analysis, please see our daily newsletter briefings: https://blog.gdeltproject.org/announcing-our-new-daily-todays-trends-on-capitol-hill-todays-media-trends-newsletter-briefings/.",
       "rate_limited": true,

@@ -3,24 +3,41 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { ActiveTab, Dispatch, FilterState, DataSourceMode, LiveFetchState } from './types';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  ActiveTab,
+  Dispatch,
+  FilterState,
+  DataSourceMode,
+  LiveFetchState,
+  SavedPreset,
+} from './types';
 import { INITIAL_DISPATCHES } from './data/mockDispatches';
 import {
-  getStoredFavorites,
-  saveStoredFavorites,
-  toggleFavorite,
-  toggleFavoriteId,
+  migrateLegacyLocalStorageFavorites,
+  toggleRealFavorite,
+  toggleDemoFavorite,
+  getDemoFavoritesLocal,
   purgeAllFavorites,
   getOfflineMode,
   setOfflineMode,
   getDataMode,
   setDataMode,
+  getLastLiveSyncTime,
+  setLastLiveSyncTime,
 } from './utils/storage';
 import {
   getAllIndexedDBFavorites,
-  getDispatchFromIndexedDB,
+  getDemoFavoritesFromIndexedDB,
   getAllCachedDispatches,
+  getAllArchivedDispatches,
+  archiveDispatchInIndexedDB,
+  unarchiveDispatchFromIndexedDB,
+  removeDispatchFromCache,
+  purgeCacheOnly,
+  saveFilterPresetToIndexedDB,
+  getFilterPresetsFromIndexedDB,
+  deleteFilterPresetFromIndexedDB,
 } from './utils/indexedDB';
 import { fetchLiveGdeltDispatches } from './services/gdeltService';
 import { Header } from './components/Header';
@@ -34,22 +51,48 @@ import { JsonInspectorModal } from './components/JsonInspectorModal';
 import { NetworkDiagnosticDrawer } from './components/NetworkDiagnosticDrawer';
 import { AuditModal } from './components/AuditModal';
 
+function buildDefaultFilterDates(): { startDate: string; endDate: string } {
+  const now = new Date();
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const fmt = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ');
+  return { startDate: fmt(yesterday), endDate: fmt(now) };
+}
+
 export default function App() {
+  const defaultDates = useRef(buildDefaultFilterDates()).current;
+
   const [activeTab, setActiveTab] = useState<ActiveTab>('flux-direct');
-  const [selectedDispatchId, setSelectedDispatchId] = useState<string>('doc_reuters_88c2f1');
-  const [favorites, setFavorites] = useState<string[]>(getStoredFavorites());
+  const [selectedDispatchId, setSelectedDispatchId] = useState<string | null>(null);
+  const [realFavorites, setRealFavorites] = useState<string[]>([]);
+  const [demoFavorites, setDemoFavorites] = useState<string[]>(getDemoFavoritesLocal());
   const [isOffline, setIsOfflineState] = useState<boolean>(getOfflineMode());
   const [dataMode, setDataModeState] = useState<DataSourceMode>(getDataMode());
   const [liveDispatches, setLiveDispatches] = useState<Dispatch[]>([]);
   const [cachedDispatches, setCachedDispatches] = useState<Dispatch[]>([]);
+  const [archivedDispatches, setArchivedDispatches] = useState<Dispatch[]>([]);
+  const [presets, setPresets] = useState<SavedPreset[]>([]);
+  const [lastSyncTime, setLastSyncTime] = useState<string | null>(getLastLiveSyncTime());
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const [liveState, setLiveState] = useState<LiveFetchState>({
-    isLoading: false,
-    lastFetchTime: null,
-    lastResponseStatus: null,
-    lastResponseTimeMs: null,
-    lastError: null,
-    cooldownUntil: null,
+
+  const [liveState, setLiveState] = useState<LiveFetchState>(() => {
+    const savedSync = getLastLiveSyncTime();
+    const parsedSync = savedSync ? new Date(savedSync) : null;
+    return {
+      isLoading: false,
+      connectionStatus: 'idle',
+      lastFetchTime: null,
+      lastSuccessfulSyncTime:
+        parsedSync && !Number.isNaN(parsedSync.getTime()) ? parsedSync : null,
+      lastResponseStatus: null,
+      lastResponseTimeMs: null,
+      lastError: null,
+      errorCategory: null,
+      endpointUsed: undefined,
+      isProxy: undefined,
+      rateLimited: false,
+      retryAfterMs: null,
+      cooldownUntil: null,
+    };
   });
 
   const [activeModal, setActiveModal] = useState<
@@ -62,101 +105,248 @@ export default function App() {
     keyword: '',
     timeWindow: '24h',
     sortMode: 'recent',
-    startDate: '2025-03-26 00:00',
-    endDate: '2025-03-27 15:42',
+    startDate: defaultDates.startDate,
+    endDate: defaultDates.endDate,
     language: 'FR',
     batchLimit: 25,
     activeTopics: ['Banques Centrales & Taux', 'Tech & IA'],
     urlSanitization: true,
   });
 
-  // Load IndexedDB favorites and all cached dispatches on mount
+  const filtersRef = useRef<FilterState>(filters);
+  filtersRef.current = filters;
+
+  const activeRequestRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+
   useEffect(() => {
-    Promise.all([
-      getAllIndexedDBFavorites(),
-      getAllCachedDispatches(),
-    ]).then(([idbFavorites, idbDispatches]) => {
-      if (idbFavorites.length > 0) {
-        setFavorites(idbFavorites);
-        saveStoredFavorites(idbFavorites);
-      }
-      if (idbDispatches.length > 0) {
-        setCachedDispatches(idbDispatches);
-      }
-    }).catch(console.warn);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      activeRequestRef.current?.abort();
+    };
   }, []);
 
-  // Real fetch from GDELT DOC 2.0
-  const executeLiveFetch = useCallback(async (activeFilters: FilterState) => {
-    if (isOffline) {
+  // Hydrate all persisted stores from IndexedDB (single source of truth)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await migrateLegacyLocalStorageFavorites();
+        const [idbRealFavs, idbDemoFavs, idbCached, idbArchived, idbPresets] =
+          await Promise.all([
+            getAllIndexedDBFavorites(),
+            getDemoFavoritesFromIndexedDB(),
+            getAllCachedDispatches(),
+            getAllArchivedDispatches(),
+            getFilterPresetsFromIndexedDB(),
+          ]);
+
+        if (cancelled) return;
+        setRealFavorites(idbRealFavs);
+        if (idbDemoFavs.length > 0) {
+          setDemoFavorites(idbDemoFavs);
+        }
+        setCachedDispatches(idbCached);
+        setArchivedDispatches(idbArchived);
+        setPresets(idbPresets);
+      } catch (err) {
+        console.warn('[App] Erreur hydratation IndexedDB :', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Real fetch from GDELT DOC 2.0 with request cancellation & stale response guard
+  const executeLiveFetch = useCallback(
+    async (activeFilters: FilterState, options: { bypassCooldown?: boolean } = {}) => {
+      if (isOffline) {
+        setLiveState((prev) => ({
+          ...prev,
+          isLoading: false,
+          connectionStatus: 'idle',
+          lastError: 'Mode hors-ligne actif. Interrogation réseau suspendue.',
+        }));
+        return;
+      }
+
+      if (activeRequestRef.current) {
+        activeRequestRef.current.abort();
+      }
+      const controller = new AbortController();
+      activeRequestRef.current = controller;
+
+      setIsRefreshing(true);
       setLiveState((prev) => ({
         ...prev,
-        lastError: 'Mode hors-ligne actif. Interrogation réseau suspendue.',
+        isLoading: true,
+        connectionStatus: 'loading',
+        lastError: null,
+        errorCategory: null,
       }));
+
+      try {
+        const res = await fetchLiveGdeltDispatches(activeFilters, undefined, {
+          signal: controller.signal,
+          bypassCooldown: options.bypassCooldown,
+        });
+
+        if (!isMountedRef.current || res.stale) {
+          return;
+        }
+
+        const now = new Date();
+        const nowIso = now.toISOString();
+
+        setLiveState((prev) => ({
+          isLoading: false,
+          connectionStatus: res.connectionStatus,
+          lastFetchTime: now,
+          lastSuccessfulSyncTime: res.success ? now : prev.lastSuccessfulSyncTime,
+          lastResponseStatus: res.httpStatus,
+          lastResponseTimeMs: res.latencyMs,
+          lastError: res.error,
+          errorCategory: res.errorCategory ?? null,
+          endpointUsed: res.endpointUsed,
+          isProxy: res.isProxy,
+          rateLimited: res.rateLimited,
+          retryAfterMs: res.retryAfterMs ?? null,
+          cooldownUntil: res.rateLimited
+            ? Date.now() + (res.retryAfterMs || 5000)
+            : null,
+        }));
+
+        if (res.success) {
+          setLastLiveSyncTime(nowIso);
+          setLastSyncTime(nowIso);
+          setLiveDispatches(res.dispatches);
+          if (res.dispatches.length > 0) {
+            setSelectedDispatchId((prevId) =>
+              prevId && res.dispatches.some((d) => d.id === prevId)
+                ? prevId
+                : res.dispatches[0].id
+            );
+            // Refresh local cache list after saveCacheBatchToIndexedDB completes
+            getAllCachedDispatches()
+              .then((cached) => {
+                if (isMountedRef.current) setCachedDispatches(cached);
+              })
+              .catch(console.warn);
+          }
+        }
+      } catch (err: any) {
+        if (!isMountedRef.current || err?.name === 'AbortError') {
+          return;
+        }
+        setLiveState((prev) => ({
+          ...prev,
+          isLoading: false,
+          connectionStatus: 'network_error',
+          lastError: err?.message || 'Erreur inattendue lors de la requête GDELT',
+          errorCategory: 'NETWORK',
+        }));
+      } finally {
+        if (isMountedRef.current && activeRequestRef.current === controller) {
+          activeRequestRef.current = null;
+          setIsRefreshing(false);
+        }
+      }
+    },
+    [isOffline]
+  );
+
+  // Initial / mode-switch fetch ONLY (never triggered on filter edits!)
+  useEffect(() => {
+    if (dataMode === 'live' && !isOffline) {
+      executeLiveFetch(filtersRef.current);
+    } else if (isOffline || dataMode === 'demo') {
+      activeRequestRef.current?.abort();
+      activeRequestRef.current = null;
+      setIsRefreshing(false);
+    }
+  }, [dataMode, isOffline, executeLiveFetch]);
+
+  // Scoped favorites (demo favorites strictly isolated from real favorites)
+  const activeFavorites = dataMode === 'demo' && !isOffline ? demoFavorites : realFavorites;
+
+  const handleToggleFavorite = async (id: string) => {
+    const target = allDispatchesPool.find((d) => d.id === id);
+
+    if (dataMode === 'demo' && !isOffline) {
+      const updatedDemo = await toggleDemoFavorite(id);
+      setDemoFavorites(updatedDemo);
       return;
     }
 
-    setIsRefreshing(true);
-    setLiveState((prev) => ({
-      ...prev,
-      isLoading: true,
-      lastError: null,
-    }));
-
-    try {
-      const res = await fetchLiveGdeltDispatches(activeFilters);
-      setLiveState({
-        isLoading: false,
-        lastFetchTime: new Date(),
-        lastResponseStatus: res.httpStatus,
-        lastResponseTimeMs: res.latencyMs,
-        lastError: res.error,
-        rateLimited: res.rateLimited,
-        cooldownUntil: res.rateLimited ? Date.now() + 5000 : null,
-      });
-
-      if (res.success && res.dispatches.length > 0) {
-        setLiveDispatches(res.dispatches);
-        if (res.dispatches[0]) {
-          setSelectedDispatchId(res.dispatches[0].id);
-        }
-      }
-    } catch (err: any) {
-      setLiveState((prev) => ({
-        ...prev,
-        isLoading: false,
-        lastError: err.message || 'Erreur inattendue lors de la requête GDELT',
-        errorCategory: 'NETWORK',
-      }));
-    } finally {
-      setIsRefreshing(false);
+    if (target?.isMock || target?.provenance === 'demo') {
+      return;
     }
-  }, [isOffline]);
 
-  // Initial fetch if in live mode on mount
-  useEffect(() => {
-    if (dataMode === 'live' && !isOffline) {
-      executeLiveFetch(filters);
+    const updatedReal = await toggleRealFavorite(id, target);
+    setRealFavorites(updatedReal);
+    if (target && updatedReal.includes(id)) {
+      const archived = await getAllArchivedDispatches();
+      setArchivedDispatches(archived);
     }
-  }, [dataMode, isOffline, executeLiveFetch, filters]);
+  };
 
-  // Favorite toggle synced with IndexedDB as single source of truth
-  const handleToggleFavorite = async (id: string) => {
-    const target = allDispatchesPool.find((d) => d.id === id);
-    const updated = await toggleFavorite(id, target);
-    setFavorites([...updated]);
-    if (target && updated.includes(id)) {
-      setCachedDispatches((prev) => {
-        if (prev.some((d) => d.id === target.id)) return prev;
-        return [target, ...prev];
-      });
+  const handleArchiveDispatch = async (dispatch: Dispatch) => {
+    if (dispatch.isMock || dispatch.provenance === 'demo') return;
+    const saved = await archiveDispatchInIndexedDB(dispatch);
+    if (saved) {
+      const archived = await getAllArchivedDispatches();
+      setArchivedDispatches(archived);
     }
+  };
+
+  const handleUnarchiveDispatch = async (id: string) => {
+    const ok = await unarchiveDispatchFromIndexedDB(id);
+    if (ok) {
+      const archived = await getAllArchivedDispatches();
+      setArchivedDispatches(archived);
+    }
+  };
+
+  const handleRemoveFromCache = async (id: string): Promise<boolean> => {
+    const ok = await removeDispatchFromCache(id);
+    if (ok) {
+      const cached = await getAllCachedDispatches();
+      setCachedDispatches(cached);
+    }
+    return ok;
+  };
+
+  const handlePurgeCacheOnly = async () => {
+    await purgeCacheOnly();
+    setCachedDispatches([]);
   };
 
   const handlePurgeAllFavorites = async () => {
     await purgeAllFavorites();
-    setFavorites([]);
+    setRealFavorites([]);
     setCachedDispatches([]);
+    setArchivedDispatches([]);
+  };
+
+  const handleSavePreset = async (name: string, presetFilters: FilterState): Promise<SavedPreset> => {
+    const preset: SavedPreset = {
+      id: `preset_${Date.now()}`,
+      name: name.trim() || `Veille ${new Date().toLocaleDateString('fr-FR')}`,
+      filters: presetFilters,
+      savedAt: new Date().toISOString(),
+    };
+    await saveFilterPresetToIndexedDB(preset);
+    const all = await getFilterPresetsFromIndexedDB();
+    setPresets(all);
+    return preset;
+  };
+
+  const handleDeletePreset = async (id: string) => {
+    await deleteFilterPresetFromIndexedDB(id);
+    const all = await getFilterPresetsFromIndexedDB();
+    setPresets(all);
   };
 
   const handleToggleOffline = () => {
@@ -169,63 +359,84 @@ export default function App() {
     const next: DataSourceMode = dataMode === 'live' ? 'demo' : 'live';
     setDataModeState(next);
     setDataMode(next);
-    if (next === 'live' && liveDispatches.length === 0 && !isOffline) {
-      executeLiveFetch(filters);
-    }
+    setSelectedDispatchId(null);
   };
 
   const handleRefresh = () => {
+    if (isOffline) return;
     if (dataMode === 'live') {
       executeLiveFetch(filters);
     } else {
-      // Refreshing synthetic data
-      setIsRefreshing(true);
-      setTimeout(() => {
-        setIsRefreshing(false);
-      }, 400);
+      // In demo mode, re-apply filters without fake delays
+      setSelectedDispatchId(null);
     }
   };
 
   const handleSelectDispatch = (id: string) => {
     setSelectedDispatchId(id);
     setActiveTab('detail');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
   };
 
-  // Determine which dispatches to feed the views — STRICT SEPARATION (NO SILENT FALLBACKS)
+  // Strict data separation by mode (zero fallback to INITIAL_DISPATCHES in live or offline)
   const activeDispatches: Dispatch[] = React.useMemo(() => {
     if (isOffline) {
-      // In offline mode: ONLY articles actually preserved in IndexedDB
-      return cachedDispatches;
+      const offlineMap = new Map<string, Dispatch>();
+      // Archives first so provenance 'archive' takes precedence over transient 'cache'
+      for (const d of archivedDispatches) {
+        if (!d.isMock && d.provenance !== 'demo') {
+          offlineMap.set(d.id, d);
+        }
+      }
+      for (const d of cachedDispatches) {
+        if (!d.isMock && d.provenance !== 'demo' && !offlineMap.has(d.id)) {
+          offlineMap.set(d.id, d);
+        }
+      }
+      return Array.from(offlineMap.values());
     }
     if (dataMode === 'live') {
-      // In live mode: ONLY articles actually fetched from GDELT DOC 2.0
+      if (filters.excludeThirdParty) {
+        return liveDispatches.filter((d) => d.isCanonical);
+      }
       return liveDispatches;
     }
-    // In demo mode: ONLY synthetic demonstration data
     return INITIAL_DISPATCHES;
-  }, [isOffline, dataMode, liveDispatches, cachedDispatches]);
+  }, [isOffline, dataMode, liveDispatches, cachedDispatches, archivedDispatches, filters.excludeThirdParty]);
 
-  // Current selected dispatch for detail view - NO FALLBACK TO INITIAL_DISPATCHES IN LIVE OR OFFLINE MODE
+  // Selected dispatch for DetailView (NEVER falls back to INITIAL_DISPATCHES in live/offline)
   const currentDispatch = React.useMemo(() => {
     if (selectedDispatchId) {
-      const match = activeDispatches.find((d) => d.id === selectedDispatchId);
-      if (match) return match;
+      const fromActive = activeDispatches.find((d) => d.id === selectedDispatchId);
+      if (fromActive) return fromActive;
+      if (isOffline || dataMode === 'live') {
+        const fromArchived = archivedDispatches.find(
+          (d) => d.id === selectedDispatchId && !d.isMock
+        );
+        if (fromArchived) return fromArchived;
+      }
     }
     return activeDispatches[0] || null;
-  }, [activeDispatches, selectedDispatchId]);
+  }, [activeDispatches, archivedDispatches, selectedDispatchId, isOffline, dataMode]);
 
-  // Combined dispatches pool for favoris view:
-  // IN LIVE OR OFFLINE MODE, DO NOT MIX IN INITIAL_DISPATCHES!
+  // Pool for FavorisView (demo vs real strictly isolated)
   const allDispatchesPool = React.useMemo(() => {
     const map = new Map<string, Dispatch>();
-    if (dataMode === 'demo') {
+    if (dataMode === 'demo' && !isOffline) {
       INITIAL_DISPATCHES.forEach((d) => map.set(d.id, d));
+      return Array.from(map.values());
     }
-    cachedDispatches.forEach((d) => map.set(d.id, d));
-    liveDispatches.forEach((d) => map.set(d.id, d));
+    archivedDispatches.forEach((d) => {
+      if (!d.isMock && d.provenance !== 'demo') map.set(d.id, d);
+    });
+    cachedDispatches.forEach((d) => {
+      if (!d.isMock && d.provenance !== 'demo' && !map.has(d.id)) map.set(d.id, d);
+    });
+    liveDispatches.forEach((d) => {
+      if (!d.isMock && d.provenance !== 'demo' && !map.has(d.id)) map.set(d.id, d);
+    });
     return Array.from(map.values());
-  }, [dataMode, liveDispatches, cachedDispatches]);
+  }, [dataMode, isOffline, archivedDispatches, cachedDispatches, liveDispatches]);
 
   // Keyboard shortcut support (ESC closes modal)
   useEffect(() => {
@@ -244,14 +455,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0b1326] text-[#dae2fd] font-['Source_Serif_4'] flex flex-col selection:bg-[#38bdf8] selection:text-[#004965]">
-      {/* Fixed Application Header */}
       <Header
         activeTab={activeTab}
         onTabChange={(tab) => {
           setActiveTab(tab);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo?.({ top: 0, behavior: 'smooth' });
         }}
-        favoritesCount={favorites.length}
+        favoritesCount={activeFavorites.length}
         isOffline={isOffline}
         onToggleOffline={handleToggleOffline}
         onRefresh={handleRefresh}
@@ -260,14 +470,14 @@ export default function App() {
         dataMode={dataMode}
         onToggleDataMode={handleToggleDataMode}
         liveState={liveState}
+        lastSyncTime={lastSyncTime}
       />
 
-      {/* Main Content Viewport */}
       <main className="flex-1 w-full pt-28 pb-16 min-h-screen">
         {activeTab === 'flux-direct' && (
           <FluxDirectView
             dispatches={activeDispatches}
-            favorites={favorites}
+            favorites={activeFavorites}
             onToggleFavorite={handleToggleFavorite}
             onSelectDispatch={handleSelectDispatch}
             onOpenDiagnostic={() => setActiveModal('network-diagnostic')}
@@ -277,14 +487,27 @@ export default function App() {
             dataMode={dataMode}
             onToggleDataMode={handleToggleDataMode}
             liveState={liveState}
+            lastSyncTime={lastSyncTime}
+            cachedCount={cachedDispatches.length}
+            archivedCount={archivedDispatches.length}
+            rawLiveCount={liveDispatches.length}
+            excludeThirdParty={filters.excludeThirdParty}
           />
         )}
 
         {activeTab === 'detail' && (
           <DetailView
             dispatch={currentDispatch}
-            isFavorite={currentDispatch ? favorites.includes(currentDispatch.id) : false}
+            isFavorite={currentDispatch ? activeFavorites.includes(currentDispatch.id) : false}
+            isArchived={
+              currentDispatch
+                ? archivedDispatches.some((a) => a.id === currentDispatch.id)
+                : false
+            }
             onToggleFavorite={() => currentDispatch && handleToggleFavorite(currentDispatch.id)}
+            onArchive={handleArchiveDispatch}
+            onUnarchive={handleUnarchiveDispatch}
+            onRemoveFromCache={handleRemoveFromCache}
             onBack={() => setActiveTab('flux-direct')}
             onOpenJsonInspector={() => setActiveModal('json-inspector')}
             onGoToFavorites={() => setActiveTab('favoris')}
@@ -294,10 +517,15 @@ export default function App() {
         {activeTab === 'favoris' && (
           <FavorisView
             allDispatches={allDispatchesPool}
-            favoriteIds={favorites}
+            favoriteIds={activeFavorites}
+            archivedDispatches={archivedDispatches}
+            cachedDispatches={cachedDispatches}
+            dataMode={dataMode}
+            isOffline={isOffline}
             onToggleFavorite={handleToggleFavorite}
             onSelectDispatch={handleSelectDispatch}
             onOpenJsonInspector={() => setActiveModal('json-inspector')}
+            onPurgeCacheOnly={handlePurgeCacheOnly}
             onPurgeAll={handlePurgeAllFavorites}
           />
         )}
@@ -305,18 +533,19 @@ export default function App() {
         {activeTab === 'filtres' && (
           <FiltresView
             filters={filters}
-            onUpdateFilters={(updated) => {
-              setFilters(updated);
+            activeDispatches={activeDispatches}
+            presets={presets}
+            onUpdateFilters={(updated) => setFilters(updated)}
+            onSavePreset={handleSavePreset}
+            onDeletePreset={handleDeletePreset}
+            onApply={(applied) => {
+              const target = applied || filters;
+              setFilters(target);
               if (dataMode === 'live' && !isOffline) {
-                executeLiveFetch(updated);
-              }
-            }}
-            onApply={() => {
-              if (dataMode === 'live' && !isOffline) {
-                executeLiveFetch(filters);
+                executeLiveFetch(target);
               }
               setActiveTab('flux-direct');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              window.scrollTo?.({ top: 0, behavior: 'smooth' });
             }}
           />
         )}
@@ -324,22 +553,22 @@ export default function App() {
         {activeTab === 'a-propos' && (
           <AProposView
             onOpenAuditModal={() => setActiveModal('audit')}
-            favoritesCount={favorites.length}
+            favoritesCount={realFavorites.length}
+            liveState={liveState}
+            isOffline={isOffline}
           />
         )}
       </main>
 
-      {/* Fixed Bottom Tab Navigation */}
       <BottomNav
         activeTab={activeTab}
         onTabChange={(tab) => {
           setActiveTab(tab);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo?.({ top: 0, behavior: 'smooth' });
         }}
-        favoritesCount={favorites.length}
+        favoritesCount={activeFavorites.length}
       />
 
-      {/* Modals & Drawers */}
       {activeModal === 'json-inspector' && currentDispatch && (
         <JsonInspectorModal
           dispatch={currentDispatch}
@@ -351,7 +580,13 @@ export default function App() {
         <NetworkDiagnosticDrawer
           isOpen={true}
           onClose={() => setActiveModal(null)}
-          favoritesCount={favorites.length}
+          favoritesCount={realFavorites.length}
+          cachedCount={cachedDispatches.length}
+          archivedCount={archivedDispatches.length}
+          liveState={liveState}
+          isOffline={isOffline}
+          dataMode={dataMode}
+          dispatches={liveDispatches}
         />
       )}
 

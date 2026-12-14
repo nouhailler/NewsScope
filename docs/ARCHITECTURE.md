@@ -31,6 +31,7 @@ NewsScope Wire est un téléscripteur d'information internationale et financièr
                                                        │
                          GET /api/gdelt
                          ├── Cloudflare Pages : functions/api/gdelt.ts (_routes.json)
+                         │     └── option relais : → server.ts à IP propre (shared/gdeltRelay.ts)
                          ├── Node/Express     : server.ts
                          ├── Dev local        : vite.config.ts (proxy Vite)
                          └── Repli si 404     : https://api.gdeltproject.org (CORS limité)
@@ -53,6 +54,7 @@ NewsScope Wire est un téléscripteur d'information internationale et financièr
    - Produit une clé de cache canonique (`cacheKey`) et les en-têtes CORS standard (`PROXY_CORS_HEADERS`).
 2. **Cloudflare Pages Function (`functions/api/gdelt.ts`) :**
    - Gère `OPTIONS` (`204`) et `GET` avec `caches.default` (TTL 60 s), timeout amont de 20 s, appel amont partagé `shared/gdeltUpstream.ts` (réparation JSON, erreurs texte GDELT → `400`, `{}` → 0 article) avant mise en cache et propagation fidèle de `429` + `Retry-After`.
+   - Mode relais optionnel (`GDELT_RELAY_URL` + `GDELT_RELAY_TOKEN`) : transmet la requête validée à un `server.ts` ayant sa propre IP, protégé par l'en-tête `X-NewsScope-Relay-Token` (`shared/gdeltRelay.ts`), pour éviter les `429` GDELT dus aux IP partagées de Cloudflare.
    - Routée exclusivement via `public/_routes.json` (`include: ["/api/*"]`) afin d'éviter le fallback HTML SPA sur les routes API.
 3. **Serveur Express (`server.ts`) :**
    - Implémente la même logique pour les déploiements Node/Docker/VPS via `shared/gdeltProxyCore.ts` (également utilisé par le serveur de dev Vite) : cache mémoire 60 s, file d'attente amont 1 req / 5 s, fusion des requêtes identiques, timeout 20 s et réponse `404` JSON sur toute route `/api/*` inconnue.

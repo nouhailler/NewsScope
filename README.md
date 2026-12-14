@@ -59,6 +59,8 @@ npm start
 npx wrangler pages dev dist
 ```
 
+> **GDELT renvoie des 429 sur Cloudflare ?** Les IP de Cloudflare sont partagées. Le mode relais fait passer `/api/gdelt` par un petit serveur NewsScope à IP propre (`Dockerfile` fourni) : voir [`docs/DEPLOYMENT.md` §3 bis](./docs/DEPLOYMENT.md).
+
 L'application est disponible sur `http://localhost:3000` en développement/Express, ou `http://localhost:8788` via `wrangler pages dev`.
 
 ---

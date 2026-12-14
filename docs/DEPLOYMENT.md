@@ -31,6 +31,7 @@ NewsScope Wire V2 supporte nativement deux architectures de production équivale
   - Utilise `caches.default` (TTL 60 s, `X-Cache-Status: HIT|MISS`) uniquement sur réponses JSON `200 OK` valides.
   - Applique un timeout amont de 20 s (`HTTP 504` structuré) et transmet fidèlement `429` + `Retry-After`.
   - Ajoute l'en-tête de diagnostic `X-Proxy-Engine: cloudflare-pages-function`.
+  - Peut passer par un relais à IP propre (`GDELT_RELAY_URL` / `GDELT_RELAY_TOKEN`, voir §3 bis).
 
 ### B. Commandes de validation et déploiement Cloudflare
 
@@ -73,7 +74,70 @@ npm start
 
 - **Proxy `/api/gdelt` :** Validation via `shared/gdeltProxy.ts`, cache mémoire (TTL 60 s), file d'attente amont 1 requête / 5 s (attente ≤ 15 s, sinon `429` + `X-Cache-Status: BYPASS`), fusion des requêtes identiques, timeout `AbortController` à 20 s, vérification JSON avant cache, gestion `429` + `Retry-After`, en-tête `X-Proxy-Engine: node-express`.
 - **Sécurité des routes API inconnues :** Toute requête `GET /api/*` inconnue retourne `404` JSON (`{ "error": "Route API introuvable" }`) et jamais `index.html`.
+- **Mode relais :** avec `RELAY_TOKEN` défini, `/api/gdelt` exige l'en-tête `X-NewsScope-Relay-Token` (sinon `401`) — voir §3 bis. Un `Dockerfile` est fourni.
 - **Import sûr en test :** `app.listen()` n'est déclenché que si `server.ts` est exécuté en point d'entrée principal (`isMainModule`) hors `NODE_ENV=test`.
+
+---
+
+## 3 bis. Relais GDELT à IP propre (Cloudflare Pages + petit serveur)
+
+### Pourquoi
+
+GDELT limite le débit **par adresse IP** (environ une requête toutes les 5 s) et répond `429 Too Many Requests` au-delà. Les requêtes d'une fonction Cloudflare partent d'adresses IP **partagées** avec de nombreux autres sites : elles peuvent être limitées à cause du trafic des autres. Le même phénomène a été observé depuis un conteneur cloud à IP partagée (429 systématiques, même en espaçant les requêtes). Que cela se produise sur Cloudflare est `À vérifier` après déploiement.
+
+Le mode relais garde Cloudflare pour servir le site, mais la fonction `/api/gdelt` transmet la requête (déjà validée) à **un serveur NewsScope (`server.ts`) installé sur une machine ayant sa propre adresse IP** (VPS, serveur à domicile…). Seul ce serveur contacte GDELT, et sa file d'attente (1 requête / 5 s) s'applique alors à **tout** le trafic du site.
+
+```text
+Navigateur ──► Cloudflare Pages /api/gdelt ──(X-NewsScope-Relay-Token)──► server.ts (IP propre) ──► GDELT
+```
+
+> Une plateforme d'hébergement dont l'IP de sortie est elle aussi partagée (certains PaaS) n'apporte rien : il faut une IP réservée à ce serveur.
+
+### Variables
+
+| Où | Variable | Rôle |
+| :--- | :--- | :--- |
+| Serveur relais | `RELAY_TOKEN` | Jeton partagé. Si défini, `/api/gdelt` refuse (`401`) toute requête sans l'en-tête `X-NewsScope-Relay-Token` correspondant. |
+| Serveur relais | `PORT` | Port d'écoute (défaut `3000`). |
+| Projet Cloudflare Pages | `GDELT_RELAY_URL` | Adresse de base du relais, ex. `https://relais.mondomaine.fr` (HTTPS recommandé). |
+| Projet Cloudflare Pages | `GDELT_RELAY_TOKEN` | Même valeur que `RELAY_TOKEN`, à déclarer comme **secret** (chiffré). |
+
+Le relais n'est utilisé que si `GDELT_RELAY_URL` **et** `GDELT_RELAY_TOKEN` sont définis ; sinon la fonction appelle GDELT directement. L'en-tête de réponse `X-Upstream` vaut `relay` ou `direct`.
+
+> En mode relais (`RELAY_TOKEN` défini), le site servi par ce serveur lui-même ne peut plus utiliser son propre `/api/gdelt` (le navigateur n'a pas le jeton) : ce serveur est réservé à Cloudflare.
+
+### Mise en place
+
+```bash
+# 1. Générer un jeton (à garder secret)
+openssl rand -hex 32
+
+# 2. Sur la machine relais (Docker installé), depuis le dépôt
+docker build -t newsscope .
+docker run -d --restart unless-stopped -p 3000:3000 -e RELAY_TOKEN=<jeton> --name newsscope-relay newsscope
+
+# Sans Docker : npm ci && npm run build && RELAY_TOKEN=<jeton> npm start
+
+# 3. Vérifier (401 attendu sans jeton, 200 avec)
+curl -i "http://<ip-du-relais>:3000/api/gdelt?query=ukraine"
+curl -i -H "X-NewsScope-Relay-Token: <jeton>" "http://<ip-du-relais>:3000/api/gdelt?query=ukraine"
+
+# 4. Côté Cloudflare Pages
+npx wrangler pages secret put GDELT_RELAY_TOKEN --project-name=newsscope-wire
+#    puis GDELT_RELAY_URL dans Settings → Variables and Secrets, et redéployer
+```
+
+Mettre le relais derrière HTTPS (reverse proxy Caddy/Nginx, ou Cloudflare Tunnel) pour que le jeton ne circule pas en clair.
+
+### Erreurs propres au relais
+
+| Situation | Réponse de `/api/gdelt` (Cloudflare) |
+| :--- | :--- |
+| Jeton différent entre Cloudflare et le relais | `502` « Relais GDELT : jeton refusé » |
+| Relais injoignable | `502` « Bad Gateway vers le relais GDELT » |
+| Relais trop lent (> 25 s) | `504` « Gateway Timeout vers le relais GDELT » |
+| Le relais ne renvoie pas du JSON | `502` « Réponse du relais invalide » |
+| GDELT limite le relais | `429` + `Retry-After` relayés tels quels |
 
 ---
 

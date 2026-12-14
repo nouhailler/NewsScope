@@ -1,7 +1,7 @@
 import React from 'react';
 
 /** Version affichée dans l'interface (voir CHANGELOG.md) */
-export const APP_VERSION = '3.3';
+export const APP_VERSION = '3.4';
 
 /** Contrôle segmenté : un choix parmi quelques options courtes */
 export const Segmented = <T extends string | number>({

@@ -2,12 +2,12 @@
 
 ## 1. Vue d'Ensemble des Cibles de Déploiement
 
-NewsScope Wire V2 supporte nativement deux architectures de production équivalentes partageant le même contrat `/api/gdelt` (`shared/gdeltProxy.ts`) :
+NewsScope Wire supporte nativement plusieurs architectures de production équivalentes partageant le même contrat `/api/gdelt` (`shared/gdeltProxy.ts`) :
 
-1. **Cloudflare Pages + Pages Functions (Cible Edge recommandée pour hébergement statique + API) :**
+1. **Cloudflare Workers ou Cloudflare Pages (cible Edge recommandée) :**
    - Fichiers statiques générés dans `dist/` via `npm run build`.
-   - Fonction Edge prête à l'emploi dans `functions/api/gdelt.ts`.
-   - Configuration de routage dans `public/_routes.json` (copié dans `dist/_routes.json` au build) et `wrangler.toml` (`pages_build_output_dir = "dist"`).
+   - Workers : `worker/index.ts` + `wrangler.toml` (`npx wrangler deploy`).
+   - Pages : fonction `functions/api/gdelt.ts` + `public/_routes.json` (`npx wrangler pages deploy dist`).
 2. **Architecture Full-Stack Node.js (`server.ts` sur VPS / Docker / Cloud Run) :**
    - Serveur Express servant `dist/` et le proxy `/api/gdelt` sur le port `3000` (ou `process.env.PORT`).
 3. **Hébergement statique pur sans fonction serveur :**
@@ -15,45 +15,44 @@ NewsScope Wire V2 supporte nativement deux architectures de production équivale
 
 ---
 
-## 2. Déploiement sur Cloudflare Pages
+## 2. Déploiement sur Cloudflare
 
-### A. Fichiers de configuration inclus dans le dépôt
+Cloudflare propose deux produits ; le dépôt fonctionne avec les deux, mais **pas avec les mêmes réglages**. Vérifier lequel a été créé dans le tableau de bord : un projet **Workers** déploie avec `npx wrangler deploy`, un projet **Pages** avec `wrangler pages deploy`.
 
-- **`wrangler.toml` :**
-  - `name = "newsscope-wire"`
-  - `compatibility_date = "2026-10-01"`
-  - `pages_build_output_dir = "dist"`
-- **`public/_routes.json` :**
-  - `include: ["/api/*"]`, `exclude: []` — garantit que toutes les requêtes `/api/*` passent par Cloudflare Pages Functions et ne retombent jamais sur le fallback SPA `index.html`.
-- **`functions/api/gdelt.ts` :**
+### A. Cloudflare Workers (configuration par défaut de `wrangler.toml`)
+
+- **`wrangler.toml`** : `main = "worker/index.ts"`, `[assets] directory = "./dist"`, repli SPA (`not_found_handling = "single-page-application"`) et `run_worker_first = ["/api/*"]`.
+- **`worker/index.ts`** : sert `dist/` via le binding `ASSETS` et traite `/api/gdelt` avec le même gestionnaire que la fonction Pages (`functions/api/gdelt.ts` : validation, cache Edge 60 s, `429` + `Retry-After`, mode relais). Toute autre route `/api/*` renvoie `404` JSON ; une méthode autre que `GET`/`OPTIONS` sur `/api/gdelt` renvoie `405`.
+- `public/.assetsignore` empêche de publier `_routes.json` (propre à Pages).
+- **Le champ `name` de `wrangler.toml` (`newsscope-wire`) doit être identique au nom du Worker** créé dans le tableau de bord ; sinon, modifier l'un ou l'autre.
+
+Réglages Workers Builds (dépôt connecté) : commande de build `npm run build` (ou `bun run build`), commande de déploiement `npx wrangler deploy`.
+
+```bash
+npm ci && npm run build
+npx wrangler dev          # test local : http://127.0.0.1:8787
+npx wrangler deploy       # mise en production
+```
+
+Les variables du mode relais (`GDELT_RELAY_URL`, `GDELT_RELAY_TOKEN`, voir §3 bis) se déclarent dans Worker → Settings → Variables and Secrets, ou avec `npx wrangler secret put GDELT_RELAY_TOKEN`.
+
+### B. Cloudflare Pages
+
+- **`functions/api/gdelt.ts`** : détecté automatiquement par Pages.
   - Gère `OPTIONS` (CORS preflight `204`) et `GET /api/gdelt`.
   - Valide les paramètres via `buildValidatedGdeltTargetUrl`.
   - Utilise `caches.default` (TTL 60 s, `X-Cache-Status: HIT|MISS`) uniquement sur réponses JSON `200 OK` valides.
   - Applique un timeout amont de 20 s (`HTTP 504` structuré) et transmet fidèlement `429` + `Retry-After`.
   - Ajoute l'en-tête de diagnostic `X-Proxy-Engine: cloudflare-pages-function`.
   - Peut passer par un relais à IP propre (`GDELT_RELAY_URL` / `GDELT_RELAY_TOKEN`, voir §3 bis).
-
-### B. Commandes de validation et déploiement Cloudflare
+- **`public/_routes.json`** : `include: ["/api/*"]` — les requêtes `/api/*` passent par la fonction et ne retombent jamais sur `index.html`.
+- `wrangler.toml` étant configuré pour Workers, Pages l'ignore : régler le projet dans le tableau de bord (Build command : `npm run build` · Build output directory : `dist`) ou passer le dossier en ligne de commande.
 
 ```bash
-# 1. Installation reproductible, typage, tests et build
-npm ci
-npm run lint
-npm test
-npm run build
-
-# 2. Test local complet avec l'émulateur Cloudflare Pages + Functions
-npx wrangler pages dev dist
-
-# 3. Vérification de la route proxy locale (port par défaut 8788)
-curl -i "http://127.0.0.1:8788/api/gdelt?query=domain:lemonde.fr&mode=artlist&maxrecords=5&format=json"
-
-# 4. Déploiement en production Cloudflare Pages
-npx wrangler pages deploy dist --project-name=newsscope-wire
+npm ci && npm run build
+npx wrangler pages dev dist                                   # test local (port 8788)
+npx wrangler pages deploy dist --project-name=newsscope-wire  # mise en production
 ```
-
-> **Configuration dans le dashboard Cloudflare Pages :**  
-> Build command : `npm run build` · Build output directory : `dist` · Node.js compatibility : non requise pour `functions/api/gdelt.ts` (API Web standard uniquement).
 
 ---
 

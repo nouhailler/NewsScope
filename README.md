@@ -55,7 +55,11 @@ npm run build
 # Serveur Node.js full-stack (dist/ + /api/gdelt)
 npm start
 
-# Ou prévisualisation Cloudflare Pages locale avec Edge Function
+# Cloudflare Workers (worker/index.ts sert dist/ + /api/gdelt)
+npx wrangler dev        # test local
+npx wrangler deploy     # production
+
+# Ou Cloudflare Pages avec Edge Function
 npx wrangler pages dev dist
 ```
 

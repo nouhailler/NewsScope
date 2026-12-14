@@ -1,3 +1,13 @@
+# Déploiement Cloudflare Workers (`npx wrangler deploy`, ou Workers Builds connecté au dépôt).
+# Le Worker (worker/index.ts) sert dist/ et la route /api/gdelt.
+# Pour Cloudflare Pages, utiliser `npx wrangler pages deploy dist` (functions/ est toujours fourni).
+# Le nom doit correspondre à celui du Worker créé dans le tableau de bord Cloudflare.
 name = "newsscope-wire"
+main = "worker/index.ts"
 compatibility_date = "2026-12-01"
-pages_build_output_dir = "dist"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]

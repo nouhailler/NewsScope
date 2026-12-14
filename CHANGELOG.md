@@ -1,5 +1,17 @@
 # Changelog — NewsScope Wire
 
+## V3.4 — 14 décembre 2026 : déploiement Cloudflare Workers
+
+### Ajouté
+- **Point d'entrée Cloudflare Workers** (`worker/index.ts`) : `npx wrangler deploy` sert `dist/` (repli SPA)
+  et `/api/gdelt` avec le même gestionnaire que la fonction Pages (validation, cache Edge, mode relais).
+  Les routes `/api/*` inconnues renvoient `404` JSON.
+
+### Modifié
+- `wrangler.toml` est désormais configuré pour Workers (`main`, `[assets]`). Le déploiement Pages reste possible
+  avec `npx wrangler pages deploy dist`. Corrige l'échec « Missing entry-point to Worker script » quand le dépôt
+  est connecté à un projet Workers.
+
 ## V3.3 — 14 décembre 2026 : relais GDELT à IP propre
 
 ### Ajouté

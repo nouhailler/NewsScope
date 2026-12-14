@@ -30,6 +30,7 @@ NewsScope Wire est un téléscripteur d'information internationale et financièr
 └──────────────────────────────────────────────────────┼─────────────────┘
                                                        │
                          GET /api/gdelt
+                         ├── Cloudflare Workers : worker/index.ts → même gestionnaire
                          ├── Cloudflare Pages : functions/api/gdelt.ts (_routes.json)
                          │     └── option relais : → server.ts à IP propre (shared/gdeltRelay.ts)
                          ├── Node/Express     : server.ts

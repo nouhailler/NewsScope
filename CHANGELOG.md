@@ -1,5 +1,19 @@
 # Changelog — NewsScope Wire
 
+## V3.2 — 14 décembre 2026 : Filtres et À propos
+
+### Modifié
+- **Filtres** réorganisés en quatre cartes (Recherche, Sources, Période et affichage, Préréglages) avec des
+  contrôles segmentés et des thèmes en pastilles. Les dates UTC n'apparaissent qu'avec « Dates », la requête
+  GDELT générée est repliée. Le libellé de tri obsolète « Tone / Impact (ToneDesc) » devient « Pertinence ».
+- **Barre « Appliquer » collante** en bas de l'écran : indique s'il reste des modifications non appliquées,
+  combien de dépêches chargées correspondent, et affiche les avertissements de requête.
+- **À propos** réécrit : présentation en une phrase, quatre principes (aucun traçage, données locales,
+  provenance, liens assainis), schéma « Comment ça marche », état de l'application avec pastilles de couleur.
+  L'exemple de requête est désormais généré à partir des réglages par défaut réels (l'ancien, codé en dur,
+  utilisait une syntaxe périmée) et la version affichée suit le CHANGELOG.
+- Composants d'interface partagés (`src/components/ui.tsx` : contrôle segmenté, interrupteur, carte de section).
+
 ## V3.1 — 14 décembre 2026 : refonte du design
 
 ### Ajouté

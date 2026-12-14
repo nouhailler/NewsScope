@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { LiveFetchState } from '../types';
 import { getStorageDiagnostics } from '../utils/indexedDB';
 import { exportAuditReportMarkdown } from '../utils/storage';
+import { buildGdeltQueryUrl } from '../services/gdeltService';
+import { createDefaultFilters } from '../utils/filterDefaults';
+import { APP_VERSION, Section } from './ui';
 
 interface AProposViewProps {
   onOpenAuditModal: () => void;
@@ -18,8 +21,8 @@ export const AProposView: React.FC<AProposViewProps> = ({
 }) => {
   const [testRunning, setTestRunning] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
-  const [swActiveLabel, setSwActiveLabel] = useState('Vérification...');
-  const [idbLabel, setIdbLabel] = useState('Vérification...');
+  const [swActiveLabel, setSwActiveLabel] = useState('Vérification…');
+  const [idbLabel, setIdbLabel] = useState('Vérification…');
 
   const runRealSystemCheck = async (showBanner: boolean) => {
     if (showBanner) setTestRunning(true);
@@ -34,15 +37,15 @@ export const AProposView: React.FC<AProposViewProps> = ({
       ]);
 
       const swState = swReg?.active
-        ? 'ACTIF (sw.js v2.0.0)'
+        ? 'Actif'
         : typeof navigator !== 'undefined' && 'serviceWorker' in navigator
-        ? 'NON ENREGISTRÉ'
-        : 'NON SUPPORTÉ';
+        ? 'Non enregistré'
+        : 'Non pris en charge';
       setSwActiveLabel(swState);
 
       const idbState = diag.available
-        ? `CONNECTÉ (${diag.favoritesCount} fav · ${diag.archivedCount} arch · ${diag.cachedCount} cache)`
-        : `INDISPONIBLE (${diag.error || 'erreur'})`;
+        ? `OK · ${diag.favoritesCount} favori(s), ${diag.archivedCount} archive(s), ${diag.cachedCount} en cache`
+        : `Indisponible (${diag.error || 'erreur'})`;
       setIdbLabel(idbState);
 
       if (showBanner) {
@@ -66,260 +69,196 @@ export const AProposView: React.FC<AProposViewProps> = ({
     runRealSystemCheck(false);
   }, [favoritesCount]);
 
-  const proxyStatusLabel = isOffline
-    ? 'SUSPENDUE (HORS-LIGNE)'
+  type Tone = 'ok' | 'warn' | 'error' | 'idle';
+  const proxy: { label: string; tone: Tone } = isOffline
+    ? { label: 'Suspendue (hors-ligne)', tone: 'warn' }
     : liveState?.connectionStatus === 'operational'
-    ? `OPÉRATIONNELLE (HTTP ${liveState.lastResponseStatus ?? 200})`
+    ? { label: `Opérationnelle (HTTP ${liveState.lastResponseStatus ?? 200})`, tone: 'ok' }
     : liveState?.connectionStatus === 'rate_limited'
-    ? 'LIMITÉE (HTTP 429)'
+    ? { label: 'Limitée (HTTP 429)', tone: 'warn' }
     : liveState?.connectionStatus === 'proxy_error'
-    ? `ERREUR PROXY (${liveState.lastResponseStatus ?? 'ERR'})`
+    ? { label: `Erreur proxy (${liveState.lastResponseStatus ?? 'ERR'})`, tone: 'error' }
     : liveState?.connectionStatus === 'unavailable'
-    ? 'GDELT INDISPONIBLE'
-    : 'PRÊTE (/api/gdelt)';
+    ? { label: 'GDELT indisponible', tone: 'error' }
+    : { label: 'Prête', tone: 'idle' };
+
+  const toneOf = (label: string): Tone =>
+    label.startsWith('Vérification') ? 'idle' : /^(OK|Actif)/.test(label) ? 'ok' : /Indisponible|Non pris/.test(label) ? 'error' : 'warn';
+  const TONE_DOT: Record<Tone, string> = {
+    ok: 'bg-success',
+    warn: 'bg-warning',
+    error: 'bg-danger',
+    idle: 'bg-outline',
+  };
+
+  const sampleQuery = buildGdeltQueryUrl(createDefaultFilters(), true);
+
+  const principles = [
+    { icon: 'cookie_off', title: 'Aucun traçage', text: 'Ni cookie, ni compte, ni statistiques d’usage.' },
+    { icon: 'smartphone', title: 'Tout reste ici', text: 'Favoris, archives et cache vivent sur cet appareil.' },
+    { icon: 'verified', title: 'Provenance claire', text: 'Agence, presse, rediffusion ou démo : toujours indiqué.' },
+    { icon: 'link_off', title: 'Liens assainis', text: 'Les paramètres de pistage sont retirés des URL.' },
+  ];
+
+  const pipeline = [
+    { icon: 'phone_android', title: 'Application PWA', text: 'React 19, installable, fonctionne hors-ligne.' },
+    { icon: 'database', title: 'Stockage IndexedDB', text: 'Cache 24 h (250 max), archives, favoris, préréglages.' },
+    { icon: 'alt_route', title: 'Relais /api/gdelt', text: 'Cloudflare Pages Function ou serveur Node : CORS, cache 60 s, file d’attente.' },
+    { icon: 'public', title: 'GDELT DOC 2.0', text: 'API publique et gratuite, mise à jour toutes les 15 min.' },
+  ];
+
+  const diagnostics: { label: string; value: string; tone: Tone }[] = [
+    { label: 'Service Worker', value: swActiveLabel, tone: toneOf(swActiveLabel) },
+    { label: 'Stockage local', value: idbLabel, tone: toneOf(idbLabel) },
+    { label: 'Passerelle GDELT', value: proxy.label, tone: proxy.tone },
+  ];
 
   return (
-    <div className="flex flex-col w-full max-w-3xl mx-auto px-3 sm:px-4 space-y-4 pb-28 pt-2">
-      {/* 1. App Identity Header */}
-      <section className="flex flex-col gap-2 pt-1">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-primary font-mono text-[11px] font-semibold tracking-wider uppercase border border-surface-container-high">
-            <span className="w-1.5 h-1.5 rounded-full bg-primary-container" />
-            v2.0.0 · Cloudflare Pages & Node.js
-          </span>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-mono text-[11px] border border-surface-container-high">
-            <span className="material-symbols-outlined text-[13px] text-tertiary">lock</span>
-            Empreintes SHA-256 FIPS 180-4
-          </span>
-        </div>
-
-        <div className="flex flex-col">
-          <h1 className="font-['Newsreader'] text-xl sm:text-2xl text-on-surface font-semibold tracking-tight">
-            À Propos & Méthodologie
+    <div className="flex flex-col w-full max-w-3xl mx-auto px-3 sm:px-6 gap-4 pb-28 pt-1">
+      {/* Présentation */}
+      <header className="flex flex-col gap-3 py-2">
+        <span
+          aria-hidden="true"
+          className="w-12 h-12 rounded-xl bg-on-surface text-surface flex items-center justify-center font-display text-2xl font-bold"
+        >
+          N
+        </span>
+        <div>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-on-surface">
+            À propos de NewsScope
           </h1>
-          <p className="font-['Source_Serif_4'] text-xs sm:text-[13px] text-on-surface-variant mt-0.5">
-            NewsScope v2.0.0 • Agrégation GDELT DOC 2.0, séparation stricte de provenance et persistance locale IndexedDB.
+          <p className="mt-2 font-serif text-lg leading-relaxed text-on-surface-variant">
+            Un lecteur de dépêches qui interroge GDELT, la base ouverte de l’actualité mondiale, et indique pour
+            chaque article d’où il vient, sans pistage et avec vos données conservées sur votre appareil.
           </p>
         </div>
+        <p className="font-sans text-xs text-outline">Version {APP_VERSION} · Licence Apache-2.0</p>
+      </header>
 
-        {/* Architectural Summary Card */}
-        <div className="p-3.5 rounded-xl bg-surface-container-low flex flex-col gap-2 shadow-sm border border-surface-container-high">
-          <div className="flex items-center justify-between">
-            <span className="font-['Geist'] text-[11px] uppercase tracking-widest text-secondary font-bold flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[15px] text-secondary">
-                verified
+      {/* Principes */}
+      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {principles.map((p) => (
+          <li
+            key={p.title}
+            className="flex gap-3 p-4 rounded-2xl bg-surface-container-low border border-surface-container-high light:shadow-sm"
+          >
+            <span className="w-10 h-10 shrink-0 rounded-xl bg-primary-container/15 text-primary flex items-center justify-center">
+              <span aria-hidden="true" className="material-symbols-outlined text-[22px]">
+                {p.icon}
               </span>
-              Principes d'Architecture
             </span>
-            <span className="font-mono text-xs px-2 py-0.5 rounded bg-surface-container-high text-primary font-bold border border-surface-container-high">
-              Cloudflare Pages Free Tier
+            <div className="min-w-0">
+              <p className="font-sans text-sm font-semibold text-on-surface">{p.title}</p>
+              <p className="font-sans text-sm text-on-surface-variant">{p.text}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {/* Fonctionnement */}
+      <Section
+        title="Comment ça marche"
+        description="Le navigateur ne peut pas appeler GDELT directement (CORS) : un petit relais sans état transmet la requête."
+      >
+        <ol className="flex flex-col">
+          {pipeline.map((step, i) => (
+            <li key={step.title} className="flex gap-3">
+              <div className="flex flex-col items-center">
+                <span className="w-9 h-9 shrink-0 rounded-full bg-surface-container-high text-on-surface flex items-center justify-center">
+                  <span aria-hidden="true" className="material-symbols-outlined text-[19px]">
+                    {step.icon}
+                  </span>
+                </span>
+                {i < pipeline.length - 1 && <span aria-hidden="true" className="w-px flex-1 min-h-4 bg-surface-container-highest" />}
+              </div>
+              <div className="pb-4 pt-1.5 min-w-0">
+                <p className="font-sans text-sm font-semibold text-on-surface">{step.title}</p>
+                <p className="font-sans text-sm text-on-surface-variant">{step.text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <details className="group rounded-xl border border-surface-container-high">
+          <summary className="flex items-center justify-between gap-3 px-3 py-2.5 cursor-pointer font-sans text-sm text-on-surface-variant hover:text-on-surface">
+            Exemple de requête (réglages par défaut)
+            <span aria-hidden="true" className="material-symbols-outlined text-[20px] transition-transform group-open:rotate-180">
+              expand_more
             </span>
-          </div>
+          </summary>
+          <code className="block mx-3 mb-3 p-3 rounded-lg bg-surface-container-lowest font-mono text-xs leading-relaxed text-on-surface break-all select-all">
+            GET {sampleQuery}
+          </code>
+        </details>
+      </Section>
 
-          <div className="grid grid-cols-3 gap-2 pt-1">
-            <div className="flex flex-col items-center justify-center p-2 rounded bg-surface-container text-center border border-surface-container-high">
-              <span className="font-['Geist'] text-xs text-on-surface font-bold uppercase">
-                Zéro Tracking
-              </span>
-              <span className="font-mono text-[10px] text-on-surface-variant mt-0.5">0 cookies tiers</span>
-            </div>
-            <div className="flex flex-col items-center justify-center p-2 rounded bg-surface-container text-center border border-surface-container-high">
-              <span className="font-['Geist'] text-xs text-on-surface font-bold uppercase">
-                Stockage Local
-              </span>
-              <span className="font-mono text-[10px] text-on-surface-variant mt-0.5">IndexedDB v2</span>
-            </div>
-            <div className="flex flex-col items-center justify-center p-2 rounded bg-surface-container text-center border border-surface-container-high">
-              <span className="font-['Geist'] text-xs text-on-surface font-bold uppercase">
-                Provenance Stricte
-              </span>
-              <span className="font-mono text-[10px] text-on-surface-variant mt-0.5">Live / Archive / Démo</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. Ingestion GDELT DOC 2.0 */}
-      <section className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary text-[20px]">hub</span>
-          <h2 className="font-['Newsreader'] text-lg sm:text-xl text-on-surface font-medium">
-            Ingestion GDELT DOC 2.0
-          </h2>
-        </div>
-
-        <div className="p-3.5 sm:p-4 rounded-xl bg-surface-container-low flex flex-col gap-3 shadow-sm border border-surface-container-high">
-          <p className="font-['Source_Serif_4'] text-xs sm:text-[13px] text-on-surface-variant leading-relaxed">
-            NewsScope interroge le point de terminaison public du{' '}
-            <strong className="text-on-surface font-semibold">
-              GDELT Global Online News Graph (DOC 2.0)
-            </strong>{' '}
-            via le relais stateless <code className="font-mono text-primary">/api/gdelt</code>{' '}
-            afin de contourner les blocages CORS navigateur tout en appliquant un cooldown minimal de 5 secondes.
-          </p>
-
-          <div className="p-2.5 rounded-lg bg-surface-container-lowest font-mono text-[11px] text-primary flex flex-col gap-1 overflow-x-auto border border-surface-container-high">
-            <div className="text-on-surface-variant flex items-center justify-between text-[10px]">
-              <span>ENDPOINT PROXY VALIDÉ</span>
-              <span className="text-secondary">GET JSON</span>
-            </div>
-            <code className="text-on-surface select-all leading-relaxed">
-              /api/gdelt?query=(domainis:reuters.com OR domainis:bloomberg.com OR domainis:afp.com)&mode=artlist&maxrecords=25&format=json
-            </code>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Architecture Pipeline */}
-      <section className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-tertiary text-[20px]">
-            architecture
-          </span>
-          <h2 className="font-['Newsreader'] text-lg sm:text-xl text-on-surface font-medium">
-            Pipeline d'Exécution & Déploiement
-          </h2>
-        </div>
-
-        <div className="p-3.5 sm:p-4 rounded-xl bg-surface-container-low flex flex-col gap-3 shadow-sm border border-surface-container-high">
-          <div className="flex flex-col gap-2 p-3 rounded-lg bg-surface-container-lowest font-mono text-xs border border-surface-container-high">
-            <div className="flex items-center gap-2.5 p-2 rounded bg-surface-container border border-surface-container-high">
-              <span className="material-symbols-outlined text-primary text-[18px]">
-                phone_android
-              </span>
-              <div className="flex flex-col min-w-0">
-                <span className="text-on-surface font-semibold">1. Client PWA (React 19)</span>
-                <span className="text-on-surface-variant text-[10px]">
-                  Cache statique Service Worker + assainissement URL
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 p-2 rounded bg-surface-container border border-surface-container-high">
-              <span className="material-symbols-outlined text-secondary text-[18px]">database</span>
-              <div className="flex flex-col min-w-0">
-                <span className="text-on-surface font-semibold">
-                  2. IndexedDB (NewsScope_v1, schéma v2)
-                </span>
-                <span className="text-on-surface-variant text-[10px]">
-                  Cache 24h (250 max), archives pérennes, favoris isolés & préréglages
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 p-2 rounded bg-surface-container border border-surface-container-high">
-              <span className="material-symbols-outlined text-tertiary text-[18px]">alt_route</span>
-              <div className="flex flex-col min-w-0">
-                <span className="text-on-surface font-semibold">
-                  3. Proxy CORS /api/gdelt
-                </span>
-                <span className="text-on-surface-variant text-[10px]">
-                  Cloudflare Pages Function <code>functions/api/gdelt.ts</code> ou Express <code>server.ts</code>
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 p-2 rounded bg-surface-container border border-surface-container-high">
-              <span className="material-symbols-outlined text-success text-[18px]">public</span>
-              <div className="flex flex-col min-w-0">
-                <span className="text-on-surface font-semibold">4. API GDELT DOC 2.0</span>
-                <span className="text-on-surface-variant text-[10px]">
-                  api.gdeltproject.org/api/v2/doc/doc (sans clé payante)
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. Real Runtime System Diagnostics */}
-      <section className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary text-[20px]">
-              terminal
-            </span>
-            <h2 className="font-['Newsreader'] text-lg sm:text-xl text-on-surface font-medium">
-              Diagnostic Système Réel
-            </h2>
-          </div>
+      {/* Diagnostic */}
+      <Section
+        title="État de l’application"
+        description="Contrôles réels exécutés dans ce navigateur."
+        action={
           <button
+            type="button"
             onClick={() => runRealSystemCheck(true)}
             disabled={testRunning}
-            className="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high font-mono text-xs text-primary flex items-center gap-1 transition-colors border border-surface-container-high"
+            className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-surface-container-high font-sans text-sm font-medium text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-60"
           >
-            <span className={`material-symbols-outlined text-[14px] ${testRunning ? 'animate-spin' : ''}`}>
-              {testRunning ? 'sync' : 'play_arrow'}
+            <span aria-hidden="true" className={`material-symbols-outlined text-[18px] ${testRunning ? 'animate-spin' : ''}`}>
+              {testRunning ? 'progress_activity' : 'play_arrow'}
             </span>
-            <span>{testRunning ? 'CONTRÔLE...' : 'VÉRIFIER STOCKAGE & SW'}</span>
+            {testRunning ? 'Contrôle…' : 'Vérifier'}
+          </button>
+        }
+      >
+        <dl className="flex flex-col divide-y divide-surface-container-high">
+          {diagnostics.map((d) => (
+            <div key={d.label} className="flex items-center justify-between gap-4 py-2.5 first:pt-0">
+              <dt className="font-sans text-sm text-on-surface-variant">{d.label}</dt>
+              <dd className="flex items-center gap-2 font-sans text-sm text-on-surface text-right">
+                <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${TONE_DOT[d.tone]}`} />
+                {d.value}
+              </dd>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-4 py-2.5">
+            <dt className="font-sans text-sm text-on-surface-variant">Technologies</dt>
+            <dd className="font-sans text-sm text-on-surface text-right">React 19 · TypeScript · Vite · Tailwind v4</dd>
+          </div>
+        </dl>
+        {testResult && (
+          <p role="status" className="font-sans text-xs text-on-surface-variant">
+            {testResult}
+          </p>
+        )}
+        <div className="flex flex-col sm:flex-row gap-2">
+          <button
+            type="button"
+            onClick={onOpenAuditModal}
+            className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-primary-container text-on-primary-container font-sans text-sm font-semibold hover:opacity-90 transition-opacity"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[18px]">
+              menu_book
+            </span>
+            Spécification & conformité
+          </button>
+          <button
+            type="button"
+            onClick={exportAuditReportMarkdown}
+            className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg border border-surface-container-high font-sans text-sm font-medium text-on-surface hover:bg-surface-container-high transition-colors"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[18px]">
+              download
+            </span>
+            Exporter la fiche d’architecture (MD)
           </button>
         </div>
+      </Section>
 
-        <div className="p-3.5 sm:p-4 rounded-xl bg-surface-container-low flex flex-col gap-2 shadow-sm border border-surface-container-high">
-          {testResult && (
-            <div className="p-2 rounded bg-surface-container-lowest text-primary font-mono text-xs border border-primary-container/40 flex items-center gap-2">
-              <span className="material-symbols-outlined text-[16px]">check_circle</span>
-              <span>{testResult}</span>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between py-1.5 border-b border-surface-container-high/50">
-            <span className="font-['Geist'] text-xs text-on-surface">Service Worker PWA</span>
-            <span className="font-mono text-xs text-on-surface-variant">{swActiveLabel}</span>
-          </div>
-
-          <div className="flex items-center justify-between py-1.5 border-b border-surface-container-high/50">
-            <span className="font-['Geist'] text-xs text-on-surface">Banque IndexedDB Locale</span>
-            <span className="font-mono text-xs text-on-surface-variant">{idbLabel}</span>
-          </div>
-
-          <div className="flex items-center justify-between py-1.5 border-b border-surface-container-high/50">
-            <span className="font-['Geist'] text-xs text-on-surface">Passerelle /api/gdelt</span>
-            <span className="font-mono text-xs text-primary font-semibold">
-              {proxyStatusLabel}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between py-1.5">
-            <span className="font-['Geist'] text-xs text-on-surface">Pile Logicielle</span>
-            <span className="font-mono text-xs text-on-surface-variant">
-              React 19 • TypeScript • Vite 8 • Tailwind v4
-            </span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-surface-container-high/60">
-            <button
-              onClick={exportAuditReportMarkdown}
-              className="flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-primary-container text-on-primary-container font-['Geist'] text-xs font-bold flex items-center justify-center gap-2 shadow hover:bg-primary transition-colors"
-            >
-              <span className="material-symbols-outlined text-[17px]">download</span>
-              <span>Exporter Fiche Architecture (MD)</span>
-            </button>
-            <button
-              onClick={onOpenAuditModal}
-              className="flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-['Geist'] text-xs font-semibold flex items-center justify-center gap-2 transition-colors border border-surface-container-high"
-            >
-              <span className="material-symbols-outlined text-[17px]">menu_book</span>
-              <span>Spécification & Conformité</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* 5. Disclaimer */}
-      <section className="p-3.5 rounded-xl bg-surface-container-lowest flex flex-col gap-1.5 text-on-surface-variant font-['Source_Serif_4'] text-xs border border-surface-container-high">
-        <div className="flex items-center gap-1.5 text-on-surface font-['Geist'] font-semibold">
-          <span className="material-symbols-outlined text-[16px] text-secondary">info</span>
-          <span>Avis de non-responsabilité éditoriale</span>
-        </div>
-        <p className="leading-relaxed">
-          NewsScope est un outil open-source de veille et de suivi de provenance. Les dépêches, marques et extraits restent la propriété exclusive de leurs éditeurs (Reuters, Bloomberg L.P., AFP).
-        </p>
-        <div className="flex items-center justify-between pt-2 border-t border-surface-container-high/50 font-mono text-[10px] text-outline">
-          <span>Licence Apache-2.0</span>
-          <span>NewsScope v2.0.0</span>
-        </div>
-      </section>
+      {/* Mentions */}
+      <p className="px-1 font-sans text-xs leading-relaxed text-outline">
+        NewsScope est un outil open-source de veille. Il n’affiche que les métadonnées publiques indexées par GDELT
+        (titre, date, domaine, image) et renvoie vers l’article original, sans contourner de paywall (directive UE
+        2019/790). Les dépêches, marques et images restent la propriété de leurs éditeurs.
+      </p>
     </div>
   );
 };

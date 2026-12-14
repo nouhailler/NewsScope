@@ -3,6 +3,7 @@ import { Dispatch, DataSourceMode, LiveFetchState, SourceScope } from '../types'
 import { DispatchCard, DispatchCardSkeleton } from './DispatchCard';
 import { chipLabelFor, getSourceInfo } from '../utils/sourceStyle';
 import { getDayGroup, parseTimestamp } from '../utils/timeFormat';
+import { Segmented } from './ui';
 
 interface FluxDirectViewProps {
   dispatches: Dispatch[];
@@ -54,40 +55,6 @@ function useNow(intervalMs = 60_000): Date {
   }, [intervalMs]);
   return now;
 }
-
-const Segmented = <T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: { id: T; label: string }[];
-  onChange: (v: T) => void;
-}) => (
-  <div
-    role="group"
-    aria-label={label}
-    className="inline-flex p-0.5 rounded-lg bg-surface-container border border-surface-container-high"
-  >
-    {options.map((opt) => (
-      <button
-        key={opt.id}
-        type="button"
-        aria-pressed={value === opt.id}
-        onClick={() => onChange(opt.id)}
-        className={`h-7 px-2.5 rounded-md font-sans text-xs font-medium whitespace-nowrap transition-colors ${
-          value === opt.id
-            ? 'bg-surface-container-highest light:bg-surface-container-low text-on-surface shadow-sm'
-            : 'text-on-surface-variant hover:text-on-surface'
-        }`}
-      >
-        {opt.label}
-      </button>
-    ))}
-  </div>
-);
 
 export const FluxDirectView: React.FC<FluxDirectViewProps> = ({
   dispatches,

@@ -31,6 +31,7 @@ NewsScope Wire est un téléscripteur d'actualité financière et géopolitique 
   - Thème **clair « papier »** et **sombre**, suivant le système par défaut ; bouton soleil/lune dans l'en-tête (cycle Système → Clair → Sombre, mémorisé dans `localStorage` `newsscope_theme`). Couleurs centralisées en jetons CSS (`src/index.css`).
   - Flux : barre d'état compacte (détails techniques dans « ⋯ »), article « À la une », cartes avec image, regroupement par jour (Aujourd'hui, Hier…), grille 2–3 colonnes sur grand écran, puces de sources générées à partir des articles reçus.
   - Détail : titre, date locale et image en premier, bouton « Lire l'article sur … » ; provenance, SHA-256 et données brutes regroupées plus bas (télémétrie repliable).
+  - Filtres en cartes avec barre « Appliquer » collante (modifications non appliquées signalées) ; À propos condensé (principes, fonctionnement, état de l'application).
   - Navigation : barre basse sur mobile, onglets dans l'en-tête sur grand écran ; pastille d'état (Direct / Démo / Hors-ligne / Erreur) ouvrant le diagnostic réseau.
 - **Transparence & Intégrité Cryptographique :**
   - Décapage déterministe des traceurs d'URL (`utm_*`, `fbclid`, `gclid`, `cmpid`, `taid`, etc.) et ouverture sortante via `cleanedUrl`.

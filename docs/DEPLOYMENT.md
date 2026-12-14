@@ -24,7 +24,7 @@ Cloudflare propose deux produits ; le dépôt fonctionne avec les deux, mais **p
 - **`wrangler.toml`** : `main = "worker/index.ts"`, `[assets] directory = "./dist"`, repli SPA (`not_found_handling = "single-page-application"`) et `run_worker_first = ["/api/*"]`.
 - **`worker/index.ts`** : sert `dist/` via le binding `ASSETS` et traite `/api/gdelt` avec le même gestionnaire que la fonction Pages (`functions/api/gdelt.ts` : validation, cache Edge 60 s, `429` + `Retry-After`, mode relais). Toute autre route `/api/*` renvoie `404` JSON ; une méthode autre que `GET`/`OPTIONS` sur `/api/gdelt` renvoie `405`.
 - `public/.assetsignore` empêche de publier `_routes.json` (propre à Pages).
-- **Le champ `name` de `wrangler.toml` (`newsscope-wire`) doit être identique au nom du Worker** créé dans le tableau de bord ; sinon, modifier l'un ou l'autre.
+- **Le champ `name` de `wrangler.toml` (`newsscope`) doit être identique au nom du Worker** créé dans le tableau de bord ; sinon, modifier l'un ou l'autre.
 
 Réglages Workers Builds (dépôt connecté) : commande de build `npm run build` (ou `bun run build`), commande de déploiement `npx wrangler deploy`.
 

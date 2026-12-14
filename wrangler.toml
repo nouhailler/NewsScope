@@ -2,7 +2,7 @@
 # Le Worker (worker/index.ts) sert dist/ et la route /api/gdelt.
 # Pour Cloudflare Pages, utiliser `npx wrangler pages deploy dist` (functions/ est toujours fourni).
 # Le nom doit correspondre à celui du Worker créé dans le tableau de bord Cloudflare.
-name = "newsscope-wire"
+name = "newsscope"
 main = "worker/index.ts"
 compatibility_date = "2026-12-01"
 

@@ -142,26 +142,26 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
       <div
-        className="relative w-full max-w-2xl max-h-[92vh] flex flex-col bg-[#0b1326] rounded-xl overflow-hidden shadow-2xl border border-[#38bdf8]/30 font-['Geist'] text-xs text-[#dae2fd]"
+        className="relative w-full max-w-2xl max-h-[92vh] flex flex-col bg-surface rounded-xl overflow-hidden shadow-2xl border border-primary-container/30 font-['Geist'] text-xs text-on-surface"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 1. Header */}
-        <div className="bg-[#171f33] p-3.5 flex flex-col space-y-3 border-b border-[#222a3d]">
+        <div className="bg-surface-container p-3.5 flex flex-col space-y-3 border-b border-surface-container-high">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-[#222a3d] flex items-center justify-center shrink-0 text-[#38bdf8]">
+              <div className="w-8 h-8 rounded-lg bg-surface-container-high flex items-center justify-center shrink-0 text-primary-container">
                 <span className="material-symbols-outlined text-[19px]">data_object</span>
               </div>
               <div className="min-w-0 flex flex-col">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="font-['Newsreader'] text-sm sm:text-base text-[#dae2fd] font-semibold truncate">
+                  <h2 className="font-['Newsreader'] text-sm sm:text-base text-on-surface font-semibold truncate">
                     Inspecteur Payload JSON Réel
                   </h2>
-                  <span className="px-1.5 py-0.2 rounded bg-[#222a3d] text-[#bdc8d1] font-mono text-[10px]">
+                  <span className="px-1.5 py-0.2 rounded bg-surface-container-high text-on-surface-variant font-mono text-[10px]">
                     {payloadBytes}
                   </span>
                 </div>
-                <p className="font-mono text-[11px] text-[#bdc8d1]/80 truncate">
+                <p className="font-mono text-[11px] text-on-surface-variant/80 truncate">
                   {dispatch?.isMock ? 'DÉMO' : 'GDELT DOC 2.0'} • Paquet #{dispatch?.gkgId || 'N/A'}
                 </p>
               </div>
@@ -171,7 +171,7 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
               <button
                 onClick={() => handleCopy(JSON.stringify(jsonPayload, null, 2), 'JSON complet copié !')}
                 aria-label="Copier le payload"
-                className="w-8 h-8 rounded-lg bg-[#222a3d] hover:bg-[#31394d] text-[#dae2fd] flex items-center justify-center transition-colors"
+                className="w-8 h-8 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface flex items-center justify-center transition-colors"
                 title="Copier le JSON complet"
               >
                 <span className="material-symbols-outlined text-[16px]">content_copy</span>
@@ -179,20 +179,20 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
               <button
                 onClick={onClose}
                 aria-label="Fermer l'inspecteur"
-                className="w-8 h-8 rounded-lg bg-[#222a3d] text-[#bdc8d1] hover:text-[#dae2fd] hover:bg-[#31394d] flex items-center justify-center transition-colors"
+                className="w-8 h-8 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface hover:bg-surface-bright flex items-center justify-center transition-colors"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 bg-[#060e20] p-1 rounded-lg border border-[#222a3d]">
+          <div className="flex items-center gap-1 bg-surface-container-lowest p-1 rounded-lg border border-surface-container-high">
             <button
               onClick={() => setActiveTab('tree')}
               className={`flex-1 py-1.5 px-2.5 rounded flex items-center justify-center gap-1.5 font-semibold text-xs transition-colors ${
                 activeTab === 'tree'
-                  ? 'bg-[#222a3d] text-[#38bdf8] shadow-sm'
-                  : 'text-[#bdc8d1] hover:text-[#dae2fd]'
+                  ? 'bg-surface-container-high text-primary-container shadow-sm'
+                  : 'text-on-surface-variant hover:text-on-surface'
               }`}
             >
               <span className="material-symbols-outlined text-[14px]">account_tree</span>
@@ -202,8 +202,8 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
               onClick={() => setActiveTab('raw')}
               className={`flex-1 py-1.5 px-2.5 rounded flex items-center justify-center gap-1.5 font-semibold text-xs transition-colors ${
                 activeTab === 'raw'
-                  ? 'bg-[#222a3d] text-[#38bdf8] shadow-sm'
-                  : 'text-[#bdc8d1] hover:text-[#dae2fd]'
+                  ? 'bg-surface-container-high text-primary-container shadow-sm'
+                  : 'text-on-surface-variant hover:text-on-surface'
               }`}
             >
               <span className="material-symbols-outlined text-[14px]">code</span>
@@ -213,8 +213,8 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
               onClick={() => setActiveTab('signatures')}
               className={`flex-1 py-1.5 px-2.5 rounded flex items-center justify-center gap-1.5 font-semibold text-xs transition-colors ${
                 activeTab === 'signatures'
-                  ? 'bg-[#222a3d] text-[#38bdf8] shadow-sm'
-                  : 'text-[#bdc8d1] hover:text-[#dae2fd]'
+                  ? 'bg-surface-container-high text-primary-container shadow-sm'
+                  : 'text-on-surface-variant hover:text-on-surface'
               }`}
             >
               <span className="material-symbols-outlined text-[14px]">verified_user</span>
@@ -224,25 +224,25 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
         </div>
 
         {/* 2. Dynamic Search Bar */}
-        <div className="bg-[#060e20] p-3 flex flex-col space-y-1.5 border-b border-[#222a3d]">
-          <div className="flex items-center gap-2 bg-[#171f33] px-3 py-1.5 rounded-lg border border-[#222a3d]">
-            <span className="material-symbols-outlined text-[#ffb690] text-[18px]">search</span>
+        <div className="bg-surface-container-lowest p-3 flex flex-col space-y-1.5 border-b border-surface-container-high">
+          <div className="flex items-center gap-2 bg-surface-container px-3 py-1.5 rounded-lg border border-surface-container-high">
+            <span className="material-symbols-outlined text-secondary text-[18px]">search</span>
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filtrer clés ou valeurs (ex: provenance, domain, sha256)..."
-              className="flex-1 min-w-0 bg-transparent text-[#dae2fd] font-mono text-xs focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-on-surface font-mono text-xs focus:outline-none"
             />
             <div className="flex items-center gap-1.5 shrink-0">
-              <span className="px-2 py-0.5 rounded bg-[#222a3d] text-[#8ed5ff] font-mono text-[11px] font-semibold">
+              <span className="px-2 py-0.5 rounded bg-surface-container-high text-primary font-mono text-[11px] font-semibold">
                 {matchingLeaves.length} / {leafEntries.length}
               </span>
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery('')}
                   aria-label="Effacer le filtre"
-                  className="w-5 h-5 rounded flex items-center justify-center text-[#87929a] hover:text-[#dae2fd]"
+                  className="w-5 h-5 rounded flex items-center justify-center text-outline hover:text-on-surface"
                 >
                   <span className="material-symbols-outlined text-[14px]">cancel</span>
                 </button>
@@ -255,23 +255,23 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
         <div className="flex-1 overflow-y-auto p-3.5 font-mono text-xs max-h-[48vh] space-y-2">
           {activeTab === 'tree' && (
             <div className="space-y-2 text-left">
-              <div className="flex items-center justify-between pb-2 border-b border-[#222a3d] text-[11px] text-[#bdc8d1]">
+              <div className="flex items-center justify-between pb-2 border-b border-surface-container-high text-[11px] text-on-surface-variant">
                 <button
                   onClick={() => handleExpandAll(!isExpandedAll)}
-                  className="flex items-center gap-1 text-[#38bdf8] hover:text-[#8ed5ff]"
+                  className="flex items-center gap-1 text-primary-container hover:text-primary"
                 >
                   <span className="material-symbols-outlined text-[14px]">
                     {isExpandedAll ? 'unfold_less' : 'unfold_more'}
                   </span>
                   <span>{isExpandedAll ? 'Tout replier' : 'Tout déplier'}</span>
                 </button>
-                <span className="text-[#8ed5ff]">
+                <span className="text-primary">
                   {matchingLeaves.length} champ(s) affiché(s)
                 </span>
               </div>
 
               {matchingLeaves.length === 0 ? (
-                <div className="p-4 text-center text-[#87929a]">
+                <div className="p-4 text-center text-outline">
                   Aucun champ ne correspond à « {searchQuery} ».
                 </div>
               ) : (
@@ -292,7 +292,7 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
                   return (
                     <div
                       key={sectionName}
-                      className="rounded-lg border border-[#222a3d] bg-[#131b2e] p-2 space-y-1.5"
+                      className="rounded-lg border border-surface-container-high bg-surface-container-low p-2 space-y-1.5"
                     >
                       <button
                         type="button"
@@ -300,25 +300,25 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
                         className="w-full flex items-center justify-between text-left"
                       >
                         <div className="flex items-center gap-1.5">
-                          <span className="material-symbols-outlined text-[#38bdf8] text-[15px]">
+                          <span className="material-symbols-outlined text-primary-container text-[15px]">
                             {isOpen ? 'expand_more' : 'chevron_right'}
                           </span>
-                          <span className="text-[#8ed5ff] font-semibold">{sectionName}</span>
-                          <span className="text-[#87929a] text-[11px]">
+                          <span className="text-primary font-semibold">{sectionName}</span>
+                          <span className="text-outline text-[11px]">
                             : Object({entries.length})
                           </span>
                         </div>
                       </button>
 
                       {isOpen && (
-                        <div className="pl-4 space-y-1 border-l border-[#222a3d] text-[11px]">
+                        <div className="pl-4 space-y-1 border-l border-surface-container-high text-[11px]">
                           {entries.map(([k, v]) => (
                             <div
                               key={k}
-                              className="flex items-start justify-between gap-2 py-0.5 border-b border-[#222a3d]/30 last:border-none"
+                              className="flex items-start justify-between gap-2 py-0.5 border-b border-surface-container-high/30 last:border-none"
                             >
-                              <span className="text-[#ffb690] shrink-0">"{k}" :</span>
-                              <span className="text-[#dae2fd] break-all text-right">
+                              <span className="text-secondary shrink-0">"{k}" :</span>
+                              <span className="text-on-surface break-all text-right">
                                 {v === null
                                   ? 'null'
                                   : Array.isArray(v)
@@ -339,27 +339,27 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
           )}
 
           {activeTab === 'raw' && (
-            <pre className="p-3 bg-[#060e20] rounded-lg border border-[#222a3d] leading-relaxed text-[#c4e7ff] overflow-x-auto text-[11px] select-all">
+            <pre className="p-3 bg-surface-container-lowest rounded-lg border border-surface-container-high leading-relaxed text-primary-fixed overflow-x-auto text-[11px] select-all">
               {JSON.stringify(jsonPayload, null, 2)}
             </pre>
           )}
 
           {activeTab === 'signatures' && (
             <div className="space-y-3 font-mono text-[11px]">
-              <div className="p-3 rounded-lg bg-[#171f33] border border-[#222a3d] space-y-1.5">
-                <span className="text-[#38bdf8] font-bold block">
+              <div className="p-3 rounded-lg bg-surface-container border border-surface-container-high space-y-1.5">
+                <span className="text-primary-container font-bold block">
                   Empreinte Cryptographique SHA-256
                 </span>
-                <p className="text-[#dae2fd] break-all bg-[#060e20] p-2 rounded border border-[#222a3d]">
+                <p className="text-on-surface break-all bg-surface-container-lowest p-2 rounded border border-surface-container-high">
                   {dispatch?.sha256 || 'Non disponible'}
                 </p>
                 <span
                   className={`flex items-center gap-1 font-semibold text-[10px] ${
                     shaVerification.status === 'valid'
-                      ? 'text-emerald-400'
+                      ? 'text-success'
                       : shaVerification.status === 'demo'
-                      ? 'text-amber-300'
-                      : 'text-rose-300'
+                      ? 'text-warning'
+                      : 'text-danger'
                   }`}
                 >
                   <span className="material-symbols-outlined text-[13px]">
@@ -373,23 +373,23 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
                 </span>
               </div>
 
-              <div className="p-3 rounded-lg bg-[#171f33] border border-[#222a3d] space-y-1">
-                <span className="text-[#ffb690] font-bold block">
+              <div className="p-3 rounded-lg bg-surface-container border border-surface-container-high space-y-1">
+                <span className="text-secondary font-bold block">
                   Attribution & Provenance
                 </span>
-                <div className="flex items-center justify-between text-[#bdc8d1] gap-2">
+                <div className="flex items-center justify-between text-on-surface-variant gap-2">
                   <span>Provenance :</span>
-                  <span className="text-[#dae2fd] uppercase">{dispatch?.provenance || 'N/A'}</span>
+                  <span className="text-on-surface uppercase">{dispatch?.provenance || 'N/A'}</span>
                 </div>
-                <div className="flex items-center justify-between text-[#bdc8d1] gap-2">
+                <div className="flex items-center justify-between text-on-surface-variant gap-2">
                   <span>Domaine réel :</span>
-                  <span className="text-[#8ed5ff]">
+                  <span className="text-primary">
                     {jsonPayload.article.source_domain || 'non déterminé'}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[#bdc8d1] gap-2">
+                <div className="flex items-center justify-between text-on-surface-variant gap-2">
                   <span>Horodatage UTC :</span>
-                  <span className="text-[#dae2fd]">{dispatch?.timestamp || 'Inconnu'}</span>
+                  <span className="text-on-surface">{dispatch?.timestamp || 'Inconnu'}</span>
                 </div>
               </div>
             </div>
@@ -397,15 +397,15 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
         </div>
 
         {/* 4. Bottom Footer & Actions */}
-        <div className="bg-[#171f33] p-3 flex flex-col space-y-2 border-t border-[#222a3d]">
-          <div className="flex items-center justify-between text-[11px] text-[#bdc8d1] bg-[#060e20] px-3 py-1.5 rounded border border-[#222a3d]">
+        <div className="bg-surface-container p-3 flex flex-col space-y-2 border-t border-surface-container-high">
+          <div className="flex items-center justify-between text-[11px] text-on-surface-variant bg-surface-container-lowest px-3 py-1.5 rounded border border-surface-container-high">
             <span className="truncate">
               {copiedStatus ||
                 (normalizedQuery
                   ? `Filtre actif : « ${searchQuery} » • ${matchingLeaves.length} correspondance(s)`
                   : `Toutes les clés réelles affichées (${leafEntries.length})`)}
             </span>
-            <span className="font-mono text-emerald-400 font-semibold shrink-0 pl-1">
+            <span className="font-mono text-success font-semibold shrink-0 pl-1">
               JSON Valide ✓
             </span>
           </div>
@@ -415,7 +415,7 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
               onClick={() =>
                 handleCopy(JSON.stringify(matchingLeaves, null, 2), 'Champs filtrés copiés !')
               }
-              className="flex-1 py-2 px-3 rounded bg-[#222a3d] hover:bg-[#31394d] text-[#dae2fd] font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors border border-[#222a3d]"
+              className="flex-1 py-2 px-3 rounded bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors border border-surface-container-high"
             >
               <span className="material-symbols-outlined text-[15px]">content_copy</span>
               <span>Copier la sélection</span>
@@ -423,7 +423,7 @@ export const JsonInspectorModal: React.FC<JsonInspectorModalProps> = ({
 
             <button
               onClick={onClose}
-              className="flex-1 py-2 px-3 rounded bg-[#38bdf8] hover:bg-[#8ed5ff] text-[#004965] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+              className="flex-1 py-2 px-3 rounded bg-primary-container hover:bg-primary text-on-primary-container font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
             >
               <span className="material-symbols-outlined text-[16px]">done</span>
               <span>Fermer l'inspecteur</span>

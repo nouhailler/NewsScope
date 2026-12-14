@@ -293,7 +293,7 @@ export function resolveAgencyAndCanon(rawUrlOrDomain?: string): {
     return {
       agency: 'reuters',
       agencyLabel: 'REUTERS',
-      agencyClass: 'bg-[#ffb690]/20 text-[#ffb690] border border-[#ffb690]/30',
+      agencyClass: 'bg-secondary/20 text-secondary border border-secondary/30',
       isCanonical: true,
       isThirdPartyMention: false,
       sourceDomain: domain,
@@ -304,7 +304,7 @@ export function resolveAgencyAndCanon(rawUrlOrDomain?: string): {
     return {
       agency: 'bloomberg',
       agencyLabel: 'BLOOMBERG',
-      agencyClass: 'bg-[#e1bfff]/20 text-[#e1bfff] border border-[#e1bfff]/30',
+      agencyClass: 'bg-tertiary/20 text-tertiary border border-tertiary/30',
       isCanonical: true,
       isThirdPartyMention: false,
       sourceDomain: domain,
@@ -315,7 +315,7 @@ export function resolveAgencyAndCanon(rawUrlOrDomain?: string): {
     return {
       agency: 'afp',
       agencyLabel: 'AFP',
-      agencyClass: 'bg-[#38bdf8]/20 text-[#38bdf8] border border-[#38bdf8]/30',
+      agencyClass: 'bg-primary-container/20 text-primary-container border border-primary-container/30',
       isCanonical: true,
       isThirdPartyMention: false,
       sourceDomain: domain,
@@ -329,7 +329,7 @@ export function resolveAgencyAndCanon(rawUrlOrDomain?: string): {
       return {
         agency: 'other',
         agencyLabel: PRESS_SOURCES[pressDomain],
-        agencyClass: 'bg-[#34d399]/15 text-[#6ee7b7] border border-[#34d399]/30',
+        agencyClass: 'bg-success/15 text-success border border-success/30',
         isCanonical: false,
         isThirdPartyMention: false,
         sourceDomain: domain,
@@ -341,7 +341,7 @@ export function resolveAgencyAndCanon(rawUrlOrDomain?: string): {
   return {
     agency: 'other',
     agencyLabel: domain.toUpperCase(),
-    agencyClass: 'bg-[#87929a]/20 text-[#bdc8d1] border border-[#87929a]/30',
+    agencyClass: 'bg-outline/20 text-on-surface-variant border border-outline/30',
     isCanonical: false,
     isThirdPartyMention: true,
     sourceDomain: domain,

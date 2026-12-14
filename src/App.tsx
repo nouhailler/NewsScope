@@ -496,26 +496,20 @@ export default function App() {
   }, [activeModal, activeTab]);
 
   return (
-    <div className="min-h-screen bg-[#0b1326] text-[#dae2fd] font-['Source_Serif_4'] flex flex-col selection:bg-[#38bdf8] selection:text-[#004965]">
+    <div className="min-h-screen bg-surface text-on-surface font-serif flex flex-col">
       <Header
-        activeTab={activeTab}
         onTabChange={(tab) => {
           setActiveTab(tab);
           window.scrollTo?.({ top: 0, behavior: 'smooth' });
         }}
-        favoritesCount={activeFavorites.length}
         isOffline={isOffline}
         onToggleOffline={handleToggleOffline}
-        onRefresh={handleRefresh}
-        isRefreshing={isRefreshing}
         onOpenDiagnostic={() => setActiveModal('network-diagnostic')}
         dataMode={dataMode}
-        onToggleDataMode={handleToggleDataMode}
         liveState={liveState}
-        lastSyncTime={lastSyncTime}
       />
 
-      <main className="flex-1 w-full pt-28 pb-16 min-h-screen">
+      <main className="flex-1 w-full pt-[calc(3.5rem+env(safe-area-inset-top,0px)+1rem)] pb-16 lg:pb-4 min-h-screen">
         {activeTab === 'flux-direct' && (
           <FluxDirectView
             dispatches={activeDispatches}

@@ -22,6 +22,14 @@ NewsScope respecte strictement la directive européenne 2019/790 sur le droit d'
 - **Indexation GDELT :** Le domaine public `afp.com` ne publiant que des communiqués institutionnels et dossiers choisis, la majorité des dépêches AFP référencées sur le web proviennent d'agrégateurs ou de partenaires médias syndiqués.
 - **Règle de transparence NewsScope :** Tout article relayé par un tiers citant l'AFP est étiqueté `Mention tierce / Rediffusion` avec avertissement explicite sur l'absence de publication originale sur `afp.com`.
 
+## 2 bis. Panel « Presse internationale » (V3)
+
+GDELT indexe très peu `reuters.com`, `bloomberg.com` et `afp.com` (paywall, blocage des robots) : restreint à ces seuls domaines, le flux est le plus souvent vide. Le périmètre par défaut ajoute donc un panel de titres bien indexés, défini dans `PRESS_SOURCES` (`src/services/gdeltQuery.ts`) : AP, BBC, The Guardian, CNBC, Al Jazeera, DW, Euronews, France 24, RFI, Le Monde, Le Figaro, Les Echos, La Tribune, Libération, franceinfo, Boursorama, Politico Europe, New York Times, Financial Times, Wall Street Journal.
+
+- Ces articles portent le label du titre et la mention « Presse » ; ils ne sont **jamais** attribués à une agence (`isCanonical: false`) ni présentés comme une rediffusion tierce.
+- Le périmètre « Agences seules » et l'option « Exclure strictement les rediffusions » restent disponibles pour un usage strictement agence.
+- Le périmètre « Toutes sources » interroge tout GDELT et exige un mot-clé ou un thème.
+
 ## 3. Données de Démonstration (`mockDispatches.ts`)
 
 Pour permettre le développement de l'interface et la démonstration hors-connexion, un jeu de données de test est maintenu dans `src/data/mockDispatches.ts`.

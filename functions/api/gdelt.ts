@@ -4,10 +4,11 @@
  * Compatible nativement avec Cloudflare Pages (route automatique `/api/gdelt`).
  * - Valide strictement les paramètres entrants (aucune URL arbitraire acceptée)
  * - Applique un cache Edge de 60s via l'API Cache de Cloudflare (si disponible)
- * - Gère les timeouts (9.5s), HTTP 429 (Retry-After) et erreurs réseau JSON cohérentes
+ * - Gère les timeouts (20 s), HTTP 429 (Retry-After), les erreurs texte de GDELT et le JSON amont malformé
  */
 
 import { buildValidatedGdeltTargetUrl, PROXY_CORS_HEADERS } from '../../shared/gdeltProxy';
+import { fetchGdeltUpstream } from '../../shared/gdeltUpstream';
 
 interface PagesContext {
   request: Request;
@@ -71,105 +72,35 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     }
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 9500);
+  const upstream = await fetchGdeltUpstream(validation.targetUrl, {
+    userAgent: 'NewsScope-Cloudflare-Pages-Proxy/2.1',
+    // Paramètres Cloudflare Edge (ignorés hors runtime Cloudflare)
+    init: { cf: { cacheTtl: 60, cacheEverything: true } },
+  });
 
-  try {
-    const upstream = await fetch(validation.targetUrl, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'NewsScope-Cloudflare-Pages-Proxy/2.0',
-        Accept: 'application/json, text/plain, */*',
-      },
-      // Paramètres Cloudflare Edge (ignorés hors runtime Cloudflare)
-      ...({ cf: { cacheTtl: 60, cacheEverything: true } } as Record<string, unknown>),
-    });
+  const extra: Record<string, string> = {
+    'X-Cache-Status': 'MISS',
+    'Cache-Control': upstream.cacheable ? 'public, max-age=60, s-maxage=300' : 'no-store',
+  };
+  if (upstream.retryAfter) extra['Retry-After'] = upstream.retryAfter;
 
-    clearTimeout(timeoutId);
-    const bodyText = await upstream.text();
+  const response = new Response(upstream.body, {
+    status: upstream.status,
+    headers: {
+      ...PROXY_CORS_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Proxy-Engine': 'cloudflare-pages-function',
+      ...extra,
+    },
+  });
 
-    if (upstream.status === 429) {
-      const retryAfter = upstream.headers.get('Retry-After') || '5';
-      return jsonResponse(
-        {
-          error: 'GDELT 429 Too Many Requests',
-          message: bodyText.slice(0, 200) || 'Limite de débit GDELT atteinte (1 req / 5s).',
-        },
-        429,
-        {
-          'Retry-After': retryAfter,
-          'X-Cache-Status': 'MISS',
-          'Cache-Control': 'no-store',
-        }
-      );
-    }
-
-    if (!upstream.ok) {
-      return jsonResponse(
-        {
-          error: `Erreur amont GDELT HTTP ${upstream.status}`,
-          message: upstream.statusText || 'Service GDELT indisponible',
-        },
-        upstream.status >= 500 ? 502 : upstream.status,
-        {
-          'X-Cache-Status': 'MISS',
-          'Cache-Control': 'no-store',
-        }
-      );
-    }
-
-    // Valide que la réponse amont est bien du JSON avant de mettre en cache
+  if (upstream.cacheable && cfCaches) {
     try {
-      JSON.parse(bodyText);
+      await cfCaches.put(cacheRequest, response.clone());
     } catch {
-      return jsonResponse(
-        {
-          error: 'Réponse GDELT invalide',
-          message: 'Le fournisseur amont n’a pas renvoyé un JSON valide.',
-        },
-        502,
-        {
-          'X-Cache-Status': 'MISS',
-          'Cache-Control': 'no-store',
-        }
-      );
+      // Ignore si la mise en cache échoue
     }
-
-    const okResponse = new Response(bodyText, {
-      status: 200,
-      headers: {
-        ...PROXY_CORS_HEADERS,
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=60, s-maxage=300',
-        'X-Cache-Status': 'MISS',
-        'X-Proxy-Engine': 'cloudflare-pages-function',
-      },
-    });
-
-    if (cfCaches) {
-      try {
-        await cfCaches.put(cacheRequest, okResponse.clone());
-      } catch {
-        // Ignore si la mise en cache échoue
-      }
-    }
-
-    return okResponse;
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    const isTimeout = err instanceof Error && err.name === 'AbortError';
-    return jsonResponse(
-      {
-        error: isTimeout ? 'Gateway Timeout vers GDELT' : 'Bad Gateway vers GDELT',
-        message: isTimeout
-          ? 'GDELT n’a pas répondu dans le délai imparti (9.5s).'
-          : 'Impossible d’établir la connexion avec GDELT DOC 2.0.',
-      },
-      isTimeout ? 504 : 502,
-      {
-        'X-Cache-Status': 'MISS',
-        'Cache-Control': 'no-store',
-      }
-    );
   }
+
+  return response;
 }

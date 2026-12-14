@@ -40,6 +40,18 @@ import {
   deleteFilterPresetFromIndexedDB,
 } from './utils/indexedDB';
 import { fetchLiveGdeltDispatches } from './services/gdeltService';
+import { loadLastFilters, saveLastFilters } from './utils/filterDefaults';
+
+const AUTO_REFRESH_KEY = 'newsscope_auto_refresh';
+export const AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+
+function getAutoRefreshPref(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(AUTO_REFRESH_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { FluxDirectView } from './components/FluxDirectView';
@@ -51,15 +63,7 @@ import { JsonInspectorModal } from './components/JsonInspectorModal';
 import { NetworkDiagnosticDrawer } from './components/NetworkDiagnosticDrawer';
 import { AuditModal } from './components/AuditModal';
 
-function buildDefaultFilterDates(): { startDate: string; endDate: string } {
-  const now = new Date();
-  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-  const fmt = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ');
-  return { startDate: fmt(yesterday), endDate: fmt(now) };
-}
-
 export default function App() {
-  const defaultDates = useRef(buildDefaultFilterDates()).current;
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('flux-direct');
   const [selectedDispatchId, setSelectedDispatchId] = useState<string | null>(null);
@@ -99,19 +103,9 @@ export default function App() {
     'json-inspector' | 'network-diagnostic' | 'audit' | null
   >(null);
 
-  const [filters, setFilters] = useState<FilterState>({
-    agencies: { reuters: true, bloomberg: true, afp: true },
-    excludeThirdParty: true,
-    keyword: '',
-    timeWindow: '24h',
-    sortMode: 'recent',
-    startDate: defaultDates.startDate,
-    endDate: defaultDates.endDate,
-    language: 'FR',
-    batchLimit: 25,
-    activeTopics: ['Banques Centrales & Taux', 'Tech & IA'],
-    urlSanitization: true,
-  });
+  // Derniers filtres appliqués restaurés (défaut : panel presse internationale, toutes langues)
+  const [filters, setFilters] = useState<FilterState>(() => loadLastFilters());
+  const [autoRefresh, setAutoRefreshState] = useState<boolean>(getAutoRefreshPref());
 
   const filtersRef = useRef<FilterState>(filters);
   filtersRef.current = filters;
@@ -191,6 +185,8 @@ export default function App() {
         const res = await fetchLiveGdeltDispatches(activeFilters, undefined, {
           signal: controller.signal,
           bypassCooldown: options.bypassCooldown,
+          // Attend la fin du délai GDELT (≤ 12 s) plutôt que d'afficher une erreur 429 locale
+          waitForCooldown: true,
         });
 
         if (!isMountedRef.current || res.stale) {
@@ -216,6 +212,8 @@ export default function App() {
           cooldownUntil: res.rateLimited
             ? Date.now() + (res.retryAfterMs || 5000)
             : null,
+          queryWarnings: res.queryWarnings ?? [],
+          lastQuery: res.query,
         }));
 
         if (res.success) {
@@ -362,6 +360,50 @@ export default function App() {
     setSelectedDispatchId(null);
   };
 
+  // Rafraîchissement automatique (toutes les 5 min, onglet visible, mode live en ligne)
+  useEffect(() => {
+    if (!autoRefresh || dataMode !== 'live' || isOffline) return;
+    const id = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (activeRequestRef.current) return;
+      executeLiveFetch(filtersRef.current);
+    }, AUTO_REFRESH_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [autoRefresh, dataMode, isOffline, executeLiveFetch]);
+
+  const handleToggleAutoRefresh = () => {
+    setAutoRefreshState((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage?.setItem(AUTO_REFRESH_KEY, String(next));
+      } catch {
+        // ignoré
+      }
+      return next;
+    });
+  };
+
+  const applyFiltersAndFetch = (target: FilterState) => {
+    setFilters(target);
+    saveLastFilters(target);
+    if (dataMode === 'live' && !isOffline) {
+      executeLiveFetch(target);
+    }
+  };
+
+  // Élargit le périmètre quand le flux est vide : agences → presse → toutes sources, sans filtre de langue
+  const handleWidenSources = () => {
+    const scope = filters.sourceScope ?? 'press';
+    const widened: FilterState = {
+      ...filters,
+      sourceScope: scope === 'agencies' ? 'press' : 'all',
+      excludeThirdParty: false,
+      language: 'ALL',
+      timeWindow: filters.timeWindow === '6h' || filters.timeWindow === '24h' ? '3d' : filters.timeWindow,
+    };
+    applyFiltersAndFetch(widened);
+  };
+
   const handleRefresh = () => {
     if (isOffline) return;
     if (dataMode === 'live') {
@@ -492,6 +534,16 @@ export default function App() {
             archivedCount={archivedDispatches.length}
             rawLiveCount={liveDispatches.length}
             excludeThirdParty={filters.excludeThirdParty}
+            sourceScope={filters.sourceScope ?? 'press'}
+            onWidenSources={handleWidenSources}
+            autoRefresh={autoRefresh}
+            onToggleAutoRefresh={handleToggleAutoRefresh}
+            onDisableStrictFilter={() => {
+              // Filtre purement client : pas de nouvelle requête réseau
+              const next = { ...filters, excludeThirdParty: false };
+              setFilters(next);
+              saveLastFilters(next);
+            }}
           />
         )}
 
@@ -540,10 +592,7 @@ export default function App() {
             onDeletePreset={handleDeletePreset}
             onApply={(applied) => {
               const target = applied || filters;
-              setFilters(target);
-              if (dataMode === 'live' && !isOffline) {
-                executeLiveFetch(target);
-              }
+              applyFiltersAndFetch(target);
               setActiveTab('flux-direct');
               window.scrollTo?.({ top: 0, behavior: 'smooth' });
             }}

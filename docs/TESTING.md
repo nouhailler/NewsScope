@@ -1,15 +1,16 @@
-# Guide de Validation & Tests Automatisés — NewsScope Wire (V2)
+# Guide de Validation & Tests Automatisés — NewsScope Wire (V3)
 
 ## 1. Stratégie de Test Multi-Niveaux
 
 La suite de tests automatisés de NewsScope Wire V2 couvre les utilitaires métier, la sécurité de provenance, la résilience proxy/client, la persistance IndexedDB v2 et les parcours React complets sous DOM simulé (`jsdom` + `fake-indexeddb`).
 
-### A. Suite automatisée Node.js (`npm test` — 63 tests / 9 suites)
+### A. Suite automatisée Node.js (`npm test` — 84 tests)
 
 1. **`tests/dateUtils.test.ts` (6 tests) :**
    - Tranches de fraîcheur (`< 1h`, `< 6h`, `Hier`), drapeau `isMock`, dates vides ou invalides sans repli vers `Date.now()`.
-2. **`tests/filters.test.ts` (4 tests) :**
-   - Construction d'URL GDELT DOC 2.0 multi-agences, exclusion d'agences, injection de mots-clés et bascule de tri `DateDesc` / `ToneDesc`.
+2. **`tests/filters.test.ts` (19 tests) :**
+   - Construction de requêtes GDELT par périmètre (agences / presse / toutes), vérification systématique de la syntaxe (pas de `AND`/`NOT`, pas de parenthèses imbriquées ou sans `OR`), thèmes fusionnés, tri `HybridRel`, assainissement des mots-clés saisis.
+   - **`tests/gdeltV3.test.ts` (6 tests) :** réparation JSON, `{}` vide, presse reconnue et langue `French`, filtres par défaut, `QUERY_REJECTED` (proxy et direct), attente du cooldown.
 3. **`tests/gdeltIntegration.test.ts` (6 tests) :**
    - `buildGdeltQueryUrl` complet (langue, `activeTopics`, syntaxe booléenne, dates UTC `manual` vers `startdatetime`/`enddatetime`).
    - Retry borné sur `504`, respect de `Retry-After` sur `429`, annulation externe `AbortController`.

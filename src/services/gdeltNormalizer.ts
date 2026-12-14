@@ -1,5 +1,6 @@
 import { Dispatch, AgencyId } from '../types';
 import { sanitizeUrl } from '../utils/storage';
+import { PRESS_SOURCES } from './gdeltQuery';
 
 export interface RawGdeltArticle {
   url?: string;
@@ -321,6 +322,21 @@ export function resolveAgencyAndCanon(rawUrlOrDomain?: string): {
     };
   }
 
+  // Titre de presse reconnu (panel « presse internationale ») : source éditoriale identifiée, non agence
+  if (hostname) {
+    const pressDomain = Object.keys(PRESS_SOURCES).find((d) => isLegitimateAgencyDomain(hostname, d));
+    if (pressDomain) {
+      return {
+        agency: 'other',
+        agencyLabel: PRESS_SOURCES[pressDomain],
+        agencyClass: 'bg-[#34d399]/15 text-[#6ee7b7] border border-[#34d399]/30',
+        isCanonical: false,
+        isThirdPartyMention: false,
+        sourceDomain: domain,
+      };
+    }
+  }
+
   // Source tierce ou inconnue : classée comme 'other' (JAMAIS attribuée à AFP par défaut)
   return {
     agency: 'other',
@@ -361,7 +377,8 @@ export function normalizeGdeltArticle(
   // L'identifiant applicatif stable est distinct du hash cryptographique
   const id = `gdelt_${raw.seendate || 'nodate'}_${sha256.slice(0, 12)}_${index}`;
 
-  const lang = (raw.language || '').toLowerCase().startsWith('fra') ? 'fra' : 'eng';
+  // GDELT renvoie le nom complet de la langue (« French », « English ») : « fr » couvre French / fra / fre
+  const lang = (raw.language || '').toLowerCase().startsWith('fr') ? 'fra' : 'eng';
 
   const nowIso = new Date().toISOString();
 
@@ -386,9 +403,15 @@ export function normalizeGdeltArticle(
     title,
     kicker: agencyInfo.isThirdPartyMention
       ? `Syndication • ${agencyInfo.agencyLabel}`
+      : !agencyInfo.isCanonical
+      ? `Presse • ${agencyInfo.agencyLabel}`
       : `Dépêche Directe GDELT DOC 2.0 (${agencyInfo.agencyLabel})`,
     excerpt: `Dépêche indexée par GDELT DOC 2.0 (${raw.sourcecountry || 'International'}). Seules les métadonnées publiques sont indexées conformément à la directive UE 2019/790.`,
-    bureauDesk: agencyInfo.isCanonical ? `DESK OFFICIEL (${agencyInfo.agencyLabel})` : `SOURCE TIERCE (${agencyInfo.sourceDomain})`,
+    bureauDesk: agencyInfo.isCanonical
+      ? `DESK OFFICIEL (${agencyInfo.agencyLabel})`
+      : agencyInfo.isThirdPartyMention
+      ? `SOURCE TIERCE (${agencyInfo.sourceDomain})`
+      : `PRESSE (${agencyInfo.agencyLabel})`,
     category: 'ACTUALITÉ MONDIALE',
     thematicTags: [
       `#${agencyInfo.agency.toUpperCase()}_WIRE`,

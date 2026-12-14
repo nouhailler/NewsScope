@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Dispatch, DataSourceMode, LiveFetchState } from '../types';
+import { Dispatch, DataSourceMode, LiveFetchState, SourceScope } from '../types';
 import { FreshnessBanner } from './FreshnessBanner';
 
 interface FluxDirectViewProps {
@@ -19,7 +19,18 @@ interface FluxDirectViewProps {
   archivedCount?: number;
   rawLiveCount?: number;
   excludeThirdParty?: boolean;
+  sourceScope?: SourceScope;
+  onWidenSources?: () => void;
+  autoRefresh?: boolean;
+  onToggleAutoRefresh?: () => void;
+  onDisableStrictFilter?: () => void;
 }
+
+const SCOPE_LABEL: Record<SourceScope, string> = {
+  agencies: 'Agences seules',
+  press: 'Agences + presse internationale',
+  all: 'Toutes sources GDELT',
+};
 
 const PROVENANCE_BADGE: Record<
   Dispatch['provenance'],
@@ -64,6 +75,11 @@ export const FluxDirectView: React.FC<FluxDirectViewProps> = ({
   archivedCount = 0,
   rawLiveCount = 0,
   excludeThirdParty = true,
+  sourceScope = 'press',
+  onWidenSources,
+  autoRefresh = false,
+  onToggleAutoRefresh,
+  onDisableStrictFilter,
 }) => {
   const [selectedAgency, setSelectedAgency] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -372,6 +388,35 @@ export const FluxDirectView: React.FC<FluxDirectViewProps> = ({
               <span>Diagnostic Réseau</span>
             </button>
           </div>
+
+          {dataMode === 'live' && !isOffline && (
+            <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-[#222a3d]/60 flex-wrap font-mono text-[10px] text-[#bdc8d1]">
+              <span data-testid="source-scope-label">Périmètre : {SCOPE_LABEL[sourceScope]}</span>
+              {onToggleAutoRefresh && (
+                <button
+                  role="switch"
+                  aria-checked={autoRefresh}
+                  onClick={onToggleAutoRefresh}
+                  className={`flex items-center gap-1 px-2 py-1 rounded border transition-colors ${
+                    autoRefresh
+                      ? 'border-[#38bdf8]/50 text-[#8ed5ff] bg-[#004965]/30'
+                      : 'border-[#222a3d] text-[#87929a] hover:text-[#dae2fd]'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[13px]">autorenew</span>
+                  Auto-actualisation 5 min : {autoRefresh ? 'ON' : 'OFF'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {dataMode === 'live' && !isOffline && (liveState.queryWarnings?.length ?? 0) > 0 && (
+            <ul className="mt-2 space-y-0.5 text-[10px] text-amber-300/90 font-mono">
+              {liveState.queryWarnings!.map((w) => (
+                <li key={w}>⚠ {w}</li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 
@@ -682,10 +727,36 @@ export const FluxDirectView: React.FC<FluxDirectViewProps> = ({
               : filteredOutByThirdParty
               ? `${rawLiveCount} article(s) reçu(s) de GDELT proviennent de domaines tiers et sont exclus par l’option "Exclure les rediffusions tierces".`
               : dataMode === 'live'
-              ? 'Aucun résultat renvoyé par GDELT DOC 2.0 pour les filtres actifs.'
+              ? sourceScope === 'all'
+                ? 'Aucun résultat renvoyé par GDELT DOC 2.0 : essayez des mots-clés plus généraux ou une fenêtre temporelle plus large.'
+                : `Aucun résultat renvoyé par GDELT DOC 2.0 pour le périmètre « ${SCOPE_LABEL[sourceScope]} ». Les sites d’agences (Reuters, Bloomberg, AFP) sont peu indexés par GDELT : élargissez les sources.`
               : 'Aucune dépêche de démonstration ne correspond à votre filtre local.'}
           </p>
           <div className="flex items-center gap-2 flex-wrap justify-center">
+            {!isOffline && dataMode === 'live' && filteredOutByThirdParty && onDisableStrictFilter && (
+              <button
+                onClick={onDisableStrictFilter}
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-400 text-emerald-950 font-['Geist'] text-xs font-semibold hover:bg-emerald-300 transition-colors"
+              >
+                Afficher toutes les sources reçues
+              </button>
+            )}
+            {!isOffline &&
+              dataMode === 'live' &&
+              !filteredOutByThirdParty &&
+              !liveState.lastError &&
+              !liveState.rateLimited &&
+              onWidenSources && (
+                <button
+                  onClick={onWidenSources}
+                  disabled={isRefreshing}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-400 text-emerald-950 font-['Geist'] text-xs font-semibold hover:bg-emerald-300 transition-colors disabled:opacity-50"
+                >
+                  {sourceScope === 'agencies'
+                    ? 'Élargir à la presse internationale'
+                    : 'Élargir à toutes les sources'}
+                </button>
+              )}
             {!isOffline && (
               <button
                 onClick={onRefresh}

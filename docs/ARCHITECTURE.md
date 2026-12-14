@@ -1,4 +1,4 @@
-# Architecture Système — NewsScope Wire (V2)
+# Architecture Système — NewsScope Wire (V3)
 
 ## 1. Vue d'Ensemble
 
@@ -52,18 +52,18 @@ NewsScope Wire est un téléscripteur d'information internationale et financièr
    - Rejette toute requête sans `query` ou dépassant 1 000 caractères (`HTTP 400`).
    - Produit une clé de cache canonique (`cacheKey`) et les en-têtes CORS standard (`PROXY_CORS_HEADERS`).
 2. **Cloudflare Pages Function (`functions/api/gdelt.ts`) :**
-   - Gère `OPTIONS` (`204`) et `GET` avec `caches.default` (TTL 60 s), timeout amont de 9,5 s, vérification JSON avant mise en cache et propagation fidèle de `429` + `Retry-After`.
+   - Gère `OPTIONS` (`204`) et `GET` avec `caches.default` (TTL 60 s), timeout amont de 20 s, appel amont partagé `shared/gdeltUpstream.ts` (réparation JSON, erreurs texte GDELT → `400`, `{}` → 0 article) avant mise en cache et propagation fidèle de `429` + `Retry-After`.
    - Routée exclusivement via `public/_routes.json` (`include: ["/api/*"]`) afin d'éviter le fallback HTML SPA sur les routes API.
 3. **Serveur Express (`server.ts`) :**
-   - Implémente la même logique pour les déploiements Node/Docker/VPS avec cache mémoire 60 s, protection anti-rafale amont 5 s, timeout 9,5 s et réponse `404` JSON sur toute route `/api/*` inconnue.
+   - Implémente la même logique pour les déploiements Node/Docker/VPS via `shared/gdeltProxyCore.ts` (également utilisé par le serveur de dev Vite) : cache mémoire 60 s, file d'attente amont 1 req / 5 s, fusion des requêtes identiques, timeout 20 s et réponse `404` JSON sur toute route `/api/*` inconnue.
 
 ---
 
 ## 3. Connecteur Client & Normalisation
 
 - **`src/services/gdeltService.ts` :**
-  - Construit les requêtes GDELT incluant agences, mots-clés booléens, sujets thématiques (`TOPIC_QUERY_MAP`), `sourcelang:french|english`, tri `DateDesc|ToneDesc`, fenêtre `timespan` ou bornes UTC `startdatetime`/`enddatetime`.
-  - Applique un timeout client de 12 s (supérieur au timeout proxy de 9,5 s afin de recevoir les réponses `504` structurées), un verrou `isRequestInProgress`, un garde `latestRequestSeq` + `AbortSignal`, un cooldown minimal de 5 s et un retry borné avec backoff + jitter sur `502`/`503`/`504`/timeout.
+  - Construit les requêtes GDELT via `src/services/gdeltQuery.ts` : périmètre de sources (`sourceScope` : `agencies` / `press` / `all`, opérateur `domain:`), mots-clés assainis (`sanitizeKeywordQuery`), thèmes fusionnés en un seul groupe OR (`TOPIC_TERMS`), `sourcelang:french|english`, tri `DateDesc|HybridRel`, fenêtre `timespan` ou bornes UTC `startdatetime`/`enddatetime`.
+  - Applique un timeout client de 40 s (supérieur au timeout proxy de 20 s + attente en file), une option `waitForCooldown` (attente du créneau GDELT au lieu d'une erreur, la nouvelle requête remplaçant l'ancienne), un verrou `isRequestInProgress`, un garde `latestRequestSeq` + `AbortSignal`, un cooldown minimal de 5 s et un retry borné avec backoff + jitter sur `502`/`503`/`504`/timeout.
 - **`src/services/gdeltNormalizer.ts` :**
   - Vérifie le nom d'hôte réel (`extractHostname`, `isLegitimateAgencyDomain`) pour prévenir tout spoofing (`reuters.com.example.org`).
   - Classe les domaines non canoniques en `other` sans attribution fautive à l'AFP.

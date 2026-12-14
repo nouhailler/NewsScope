@@ -1,4 +1,6 @@
-# NewsScope Wire — Terminal de Dépêches Internationales & Géopolitiques (V2)
+# NewsScope Wire — Terminal de Dépêches Internationales & Géopolitiques (V3)
+
+> **Nouveautés V3** (voir [`CHANGELOG.md`](./CHANGELOG.md)) : requêtes GDELT désormais valides, périmètre de sources « Agences + presse » par défaut (les sites d'agences seuls renvoyaient presque toujours un flux vide), bouton « Élargir », auto-actualisation 5 min, filtres mémorisés, file d'attente proxy au lieu d'erreurs 429.
 
 NewsScope Wire est un téléscripteur d'actualité financière et géopolitique conçu pour les journalistes, analystes macro-économiques et professionnels de l'information. L'application agrège et normalise les flux d'agences de presse mondiales (Reuters, Bloomberg, AFP) via l'API publique **GDELT Global Online News Graph (DOC 2.0)**, avec proxy compatible **Cloudflare Pages Functions** et **Node/Express**, stockage souverain **IndexedDB (`NewsScope_v1` v2)** et résilience **Progressive Web App (PWA)**.
 
@@ -8,11 +10,12 @@ NewsScope Wire est un téléscripteur d'actualité financière et géopolitique 
 
 - **Connecteur Réel GDELT DOC 2.0 (`src/services/gdeltService.ts`) :**
   - Verrou anti-concurrence (`isRequestInProgress`), garde contre les réponses obsolètes (`latestRequestSeq` + `AbortController` externe) et timeout client 12 s.
-  - Temporisation minimale (cooldown 5 s) et respect strict de l'en-tête HTTP `Retry-After` en cas de `429 Too Many Requests`.
+  - Temporisation minimale (cooldown 5 s, attendu automatiquement plutôt que signalé en erreur) et respect strict de l'en-tête HTTP `Retry-After` en cas de `429 Too Many Requests`.
+  - Requêtes construites selon la syntaxe GDELT (`src/services/gdeltQuery.ts`) : ET implicite, `OR` entre parenthèses non imbriquées, `-mot` pour exclure, termes ≥ 3 caractères.
   - Retry borné avec backoff exponentiel + jitter uniquement sur erreurs transitoires (`502` / `503` / `504` / timeout).
   - Détection du fallback HTML SPA sur `/api/gdelt` et diagnostic transparent des erreurs CORS / réseau / proxy / JSON invalide.
 - **Double Architecture Proxy (Cloudflare Pages + Node/Express) :**
-  - **Edge Cloudflare Pages (`functions/api/gdelt.ts`) :** Validation stricte des paramètres via `shared/gdeltProxy.ts`, cache Edge (`caches.default`, 60 s), timeout 9,5 s, forwarding `429` + `Retry-After`, routage via `public/_routes.json` et `wrangler.toml`.
+  - **Edge Cloudflare Pages (`functions/api/gdelt.ts`) :** Validation stricte des paramètres via `shared/gdeltProxy.ts`, cache Edge (`caches.default`, 60 s), timeout 20 s, relais des erreurs texte GDELT en `400`, forwarding `429` + `Retry-After`, routage via `public/_routes.json` et `wrangler.toml`.
   - **Serveur Node/Express (`server.ts`) :** Proxy `/api/gdelt` avec cache mémoire (60 s), anti-rafale serveur (5 s), distribution statique `dist/` et réponse `404` JSON sur toute route `/api/*` inconnue.
 - **Séparation Stricte des Modes & Provenances :**
   - **Flux Direct (`live`) :** Affiche uniquement les dépêches reçues de GDELT (aucun repli silencieux vers la démo dans la liste ou la vue détail ; conservation des dépêches déjà chargées en cas d'erreur réseau/429 ultérieure).
@@ -51,6 +54,18 @@ npx wrangler pages dev dist
 ```
 
 L'application est disponible sur `http://localhost:3000` en développement/Express, ou `http://localhost:8788` via `wrangler pages dev`.
+
+---
+
+## 🩺 Dépannage : « le flux est vide »
+
+| Symptôme | Cause probable | Action |
+| :--- | :--- | :--- |
+| « Aucune dépêche trouvée » avec le périmètre « Agences seules » | GDELT indexe peu reuters.com / bloomberg.com / afp.com | Bouton **Élargir à la presse internationale** |
+| « Requête refusée par GDELT : … » | Mot-clé trop court (< 3 lettres) ou syntaxe non supportée | Simplifier : `mot`, `"expression exacte"`, `(a OR b)`, `-exclu` |
+| « Dépêches masquées par le filtre strict d'agences » | Option « Exclure strictement les rediffusions » active | Bouton **Afficher toutes les sources reçues** |
+| Erreur `502` / `504` sur `/api/gdelt` | GDELT lent ou indisponible | Réessayer plus tard ; les dépêches déjà chargées sont conservées |
+| Pas de `/api/gdelt` (site statique sans Functions) | Proxy absent : l'appel direct est bloqué par CORS | Déployer avec `functions/` (Cloudflare Pages) ou `npm start` |
 
 ---
 

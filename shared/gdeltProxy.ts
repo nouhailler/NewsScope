@@ -5,7 +5,8 @@
 
 export const GDELT_DOC_API = 'https://api.gdeltproject.org/api/v2/doc/doc';
 
-const ALLOWED_SORTS = new Set(['DateDesc', 'ToneDesc', 'HybridRel']);
+const ALLOWED_SORTS = new Set(['DateDesc', 'DateAsc', 'ToneDesc', 'ToneAsc', 'HybridRel']);
+export const MAX_QUERY_LENGTH = 1500;
 const TIMESPAN_REGEX = /^\d+(min|h|d|w|m)$/i;
 const DATETIME_14_REGEX = /^\d{14}$/;
 
@@ -46,11 +47,11 @@ export function buildValidatedGdeltTargetUrl(
       error: 'Paramètre "query" requis pour interroger GDELT DOC 2.0.',
     };
   }
-  if (rawQuery.length > 500) {
+  if (rawQuery.length > MAX_QUERY_LENGTH) {
     return {
       ok: false,
       status: 400,
-      error: 'Paramètre "query" trop long (maximum 500 caractères).',
+      error: `Paramètre "query" trop long (maximum ${MAX_QUERY_LENGTH} caractères).`,
     };
   }
 

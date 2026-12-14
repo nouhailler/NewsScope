@@ -69,6 +69,14 @@ export interface Dispatch {
 
 export type DataSourceMode = 'live' | 'demo';
 
+/**
+ * Périmètre des sources interrogées sur GDELT :
+ * - agencies : uniquement reuters.com / bloomberg.com / afp.com (couverture GDELT faible)
+ * - press    : agences + panel de presse internationale et française (par défaut)
+ * - all      : tout le web indexé par GDELT (requiert un mot-clé ou un thème)
+ */
+export type SourceScope = 'agencies' | 'press' | 'all';
+
 export interface LiveFetchState {
   isLoading: boolean;
   connectionStatus?: GdeltConnectionStatus;
@@ -86,6 +94,7 @@ export interface LiveFetchState {
     | 'NETWORK'
     | 'PROXY_ERROR'
     | 'INVALID_JSON'
+    | 'QUERY_REJECTED'
     | 'EMPTY'
     | null;
   endpointUsed?: string;
@@ -93,6 +102,10 @@ export interface LiveFetchState {
   rateLimited?: boolean;
   retryAfterMs?: number | null;
   cooldownUntil: number | null; // Timestamp for rate limit
+  /** Avertissements sur la requête construite (termes ignorés, repli de périmètre) */
+  queryWarnings?: string[];
+  /** Requête GDELT effectivement envoyée */
+  lastQuery?: string;
 }
 
 export type ActiveTab = 'flux-direct' | 'favoris' | 'filtres' | 'a-propos' | 'detail';
@@ -103,6 +116,8 @@ export interface FilterState {
     bloomberg: boolean;
     afp: boolean;
   };
+  /** Optionnel pour compatibilité avec les préréglages V2 (défaut : 'press') */
+  sourceScope?: SourceScope;
   excludeThirdParty: boolean;
   keyword: string;
   timeWindow: '6h' | '24h' | '3d' | '7d' | '30d' | 'manual';

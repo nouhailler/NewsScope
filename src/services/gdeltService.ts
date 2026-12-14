@@ -2,25 +2,30 @@ import { Dispatch, FilterState, GdeltConnectionStatus } from '../types';
 import { normalizeGdeltArticle, RawGdeltArticle } from './gdeltNormalizer';
 import { saveCacheBatchToIndexedDB } from '../utils/indexedDB';
 import { parseRetryAfterMs } from '../../shared/gdeltProxy';
+import { parseGdeltJson } from '../../shared/gdeltUpstream';
+import { buildGdeltQuery } from './gdeltQuery';
+
+export {
+  TOPIC_QUERY_MAP,
+  TOPIC_TERMS,
+  PRESS_SOURCES,
+  AGENCY_DOMAINS,
+  buildGdeltQuery,
+  sanitizeKeywordQuery,
+} from './gdeltQuery';
 
 export const GDELT_DIRECT_URL = 'https://api.gdeltproject.org/api/v2/doc/doc';
 export const GDELT_PROXY_URL = '/api/gdelt';
 export const MIN_COOLDOWN_MS = 5000;
-export const CLIENT_TIMEOUT_MS = 12000; // Supérieur aux 9.5s du proxy pour recevoir les 504 structurés
+// Supérieur au timeout amont du proxy (20 s) + attente éventuelle dans sa file (≤ 15 s) pour recevoir ses erreurs structurées
+export const CLIENT_TIMEOUT_MS = 40000;
+/** Attente maximale acceptée côté client avant d'abandonner au profit d'un message de cooldown */
+export const MAX_CLIENT_COOLDOWN_WAIT_MS = 12000;
 
 let lastFetchTimestamp = 0;
 let cooldownUntilTimestamp = 0;
 let isRequestInProgress = false;
 let latestRequestSeq = 0;
-
-export const TOPIC_QUERY_MAP: Record<string, string> = {
-  'Banques Centrales & Taux': '("central bank" OR "ECB" OR "BCE" OR "Fed" OR "interest rate")',
-  'Énergie & Pétrole': '(energy OR oil OR OPEC OR crude OR gas)',
-  'Tech & IA': '(semiconductor OR "AI" OR nvidia OR ASML OR chip)',
-  'Géopolitique & Défense': '(geopolitics OR defense OR NATO OR sanctions)',
-  'Climat & RSE': '(climate OR emissions OR COP OR methane)',
-  'Fusions & Acquisitions': '(merger OR acquisition OR takeover)',
-};
 
 export interface FetchResult {
   success: boolean;
@@ -38,6 +43,7 @@ export interface FetchResult {
     | 'NETWORK'
     | 'PROXY_ERROR'
     | 'INVALID_JSON'
+    | 'QUERY_REJECTED'
     | 'EMPTY'
     | null;
   rateLimited: boolean;
@@ -47,6 +53,10 @@ export interface FetchResult {
   isProxy?: boolean;
   stale?: boolean;
   cacheStatus?: string | null;
+  /** Avertissements de construction de requête (termes ignorés, repli de périmètre…) */
+  queryWarnings?: string[];
+  /** Requête GDELT effectivement envoyée */
+  query?: string;
 }
 
 export interface FetchGdeltOptions {
@@ -54,6 +64,11 @@ export interface FetchGdeltOptions {
   maxRetries?: number;
   baseRetryDelayMs?: number;
   bypassCooldown?: boolean;
+  /**
+   * Si true, attend la fin du délai minimal GDELT (≤ MAX_CLIENT_COOLDOWN_WAIT_MS) au lieu de renvoyer
+   * immédiatement une erreur 429 locale. Une requête en cours est alors remplacée (elle devient obsolète).
+   */
+  waitForCooldown?: boolean;
 }
 
 /**
@@ -89,7 +104,8 @@ export function formatDateToGdelt14(dateStr?: string): string | null {
 }
 
 /**
- * Construit la requête GDELT DOC 2.0 à partir des filtres actifs.
+ * Construit l'URL GDELT DOC 2.0 (via proxy ou directe) à partir des filtres actifs.
+ * La syntaxe de la requête est produite par `buildGdeltQuery` (voir gdeltQuery.ts).
  * Note : le filtrage `excludeThirdParty` (canonique strict) est appliqué côté client après normalisation du domaine réel.
  */
 export function buildGdeltQueryUrl(
@@ -97,37 +113,11 @@ export function buildGdeltQueryUrl(
   useProxy = true
 ): string {
   const baseUrl = useProxy ? GDELT_PROXY_URL : GDELT_DIRECT_URL;
-  const domainParts: string[] = [];
+  const fullQuery = buildGdeltQuery(filters).query;
 
-  if (filters?.agencies?.reuters ?? true) domainParts.push('domainis:reuters.com');
-  if (filters?.agencies?.bloomberg ?? true) domainParts.push('domainis:bloomberg.com');
-  if (filters?.agencies?.afp ?? true) domainParts.push('domainis:afp.com');
-
-  const domainQuery = domainParts.length > 0 ? `(${domainParts.join(' OR ')})` : 'domainis:*';
-  let fullQuery = domainQuery;
-
-  if (filters?.keyword && filters.keyword.trim().length > 0) {
-    const kw = filters.keyword.trim();
-    // Si l'utilisateur emploie déjà des opérateurs booléens ou guillemets GDELT, les préserver entre parenthèses
-    const hasSyntax = /\b(AND|OR|NOT)\b|"|near:/i.test(kw);
-    fullQuery += hasSyntax ? ` AND (${kw})` : ` AND ("${kw}")`;
-  } else if (filters?.activeTopics && filters.activeTopics.length > 0) {
-    const topicClauses = filters.activeTopics
-      .map((t) => TOPIC_QUERY_MAP[t])
-      .filter(Boolean);
-    if (topicClauses.length > 0 && topicClauses.length < Object.keys(TOPIC_QUERY_MAP).length) {
-      fullQuery += ` AND (${topicClauses.join(' OR ')})`;
-    }
-  }
-
-  if (filters?.language === 'FR') {
-    fullQuery += ' sourcelang:french';
-  } else if (filters?.language === 'EN') {
-    fullQuery += ' sourcelang:english';
-  }
-
-  const sort = filters?.sortMode === 'relevance' ? 'ToneDesc' : 'DateDesc';
-  const rawLimit = filters?.batchLimit || 25;
+  // HybridRel = pertinence pondérée par la fraîcheur (ToneDesc triait par tonalité, pas par pertinence)
+  const sort = filters?.sortMode === 'relevance' ? 'HybridRel' : 'DateDesc';
+  const rawLimit = filters?.batchLimit || 50;
   const maxRecords = Math.min(100, Math.max(1, rawLimit));
 
   const params = new URLSearchParams({
@@ -223,8 +213,9 @@ export async function fetchLiveGdeltDispatches(
   const fetchFn = customFetch || (typeof window !== 'undefined' ? window.fetch.bind(window) : fetch);
   const now = Date.now();
 
-  // 1. Verrou anti-concurrence : interdit les requêtes simultanées (hors annulation explicite préalable)
-  if (isRequestInProgress) {
+  // 1. Verrou anti-concurrence : sans signal d'annulation, une seconde requête simultanée est refusée.
+  //    Avec waitForCooldown (appels UI), la nouvelle requête remplace l'ancienne, qui devient obsolète.
+  if (isRequestInProgress && !options.waitForCooldown) {
     return {
       success: false,
       dispatches: [],
@@ -245,19 +236,54 @@ export async function fetchLiveGdeltDispatches(
   );
   if (!options.bypassCooldown && effectiveCooldownEnd > now) {
     const retryAfterMs = effectiveCooldownEnd - now;
-    const remainingSecs = Math.max(1, Math.ceil(retryAfterMs / 1000));
-    return {
-      success: false,
-      dispatches: [],
-      httpStatus: 429,
-      latencyMs: 0,
-      rateLimited: true,
-      retryAfterMs,
-      connectionStatus: 'rate_limited',
-      errorCategory: 'RATE_LIMIT',
-      error: `Limitation de débit GDELT active : veuillez patienter ${remainingSecs} seconde(s) avant la prochaine requête.`,
-      totalArticlesCount: 0,
-    };
+    if (options.waitForCooldown && retryAfterMs <= MAX_CLIENT_COOLDOWN_WAIT_MS) {
+      const waitSeq = ++latestRequestSeq;
+      try {
+        await sleepWithSignal(retryAfterMs, options.signal);
+      } catch {
+        if (waitSeq === latestRequestSeq) isRequestInProgress = false;
+        return {
+          success: false,
+          dispatches: [],
+          httpStatus: null,
+          latencyMs: 0,
+          rateLimited: false,
+          connectionStatus: 'idle',
+          errorCategory: 'NETWORK',
+          error: 'Requête annulée.',
+          totalArticlesCount: 0,
+          stale: true,
+        };
+      }
+      if (waitSeq !== latestRequestSeq) {
+        return {
+          success: false,
+          dispatches: [],
+          httpStatus: null,
+          latencyMs: 0,
+          rateLimited: false,
+          connectionStatus: 'idle',
+          errorCategory: 'NETWORK',
+          error: 'Requête remplacée par une plus récente.',
+          totalArticlesCount: 0,
+          stale: true,
+        };
+      }
+    } else {
+      const remainingSecs = Math.max(1, Math.ceil(retryAfterMs / 1000));
+      return {
+        success: false,
+        dispatches: [],
+        httpStatus: 429,
+        latencyMs: 0,
+        rateLimited: true,
+        retryAfterMs,
+        connectionStatus: 'rate_limited',
+        errorCategory: 'RATE_LIMIT',
+        error: `Limitation de débit GDELT active : veuillez patienter ${remainingSecs} seconde(s) avant la prochaine requête.`,
+        totalArticlesCount: 0,
+      };
+    }
   }
 
   const requestSeq = ++latestRequestSeq;
@@ -265,6 +291,8 @@ export async function fetchLiveGdeltDispatches(
   lastFetchTimestamp = Date.now();
   const startTime = Date.now();
 
+  const builtQuery = buildGdeltQuery(filters);
+  const queryMeta = { queryWarnings: builtQuery.warnings, query: builtQuery.query };
   const proxyUrl = buildGdeltQueryUrl(filters, true);
   const directUrl = buildGdeltQueryUrl(filters, false);
   const maxRetries = options.maxRetries ?? 1;
@@ -345,7 +373,7 @@ export async function fetchLiveGdeltDispatches(
               rateLimited: false,
               connectionStatus: 'unavailable',
               errorCategory: 'TIMEOUT',
-              error: 'Délai d’attente dépassé (Timeout 12s vers GDELT / proxy).',
+              error: `Délai d’attente dépassé (${Math.round(CLIENT_TIMEOUT_MS / 1000)} s) : GDELT ou le proxy /api/gdelt ne répond pas.`,
               totalArticlesCount: 0,
               endpointUsed: proxyUrl,
               isProxy: true,
@@ -480,6 +508,32 @@ export async function fetchLiveGdeltDispatches(
         continue;
       }
 
+      // Requête refusée par GDELT (syntaxe) : le proxy renvoie 400 + message GDELT
+      if (res.status === 400) {
+        let detail = 'Requête refusée par GDELT.';
+        try {
+          const body = JSON.parse(await res.text());
+          detail = [body?.message, body?.error].filter(Boolean)[0] || detail;
+        } catch {
+          // silence
+        }
+        return {
+          success: false,
+          dispatches: [],
+          httpStatus: 400,
+          latencyMs,
+          rateLimited: false,
+          connectionStatus: 'network_error',
+          errorCategory: 'QUERY_REJECTED',
+          error: `Requête refusée par GDELT : ${detail} Simplifiez les mots-clés (mots de 3 lettres minimum, OR entre parenthèses).`,
+          totalArticlesCount: 0,
+          endpointUsed,
+          isProxy,
+          cacheStatus,
+          ...queryMeta,
+        };
+      }
+
       // Traitement des erreurs HTTP
       if (!res.ok) {
         const is5xx = res.status >= 500 && res.status < 600;
@@ -511,10 +565,31 @@ export async function fetchLiveGdeltDispatches(
 
       // Lecture et validation JSON
       const rawText = await res.text();
-      let data: { articles?: RawGdeltArticle[] };
-      try {
-        data = JSON.parse(rawText);
-      } catch {
+      const parsedJson = parseGdeltJson(rawText) as { articles?: RawGdeltArticle[] } | null;
+      if (parsedJson === null && rawText.trim() && !/^\s*</.test(rawText)) {
+        // Mode direct : GDELT renvoie ses erreurs de syntaxe / débit en texte brut avec HTTP 200
+        const msg = rawText.replace(/\s+/g, ' ').trim().slice(0, 240);
+        const limited = /limit requests|too many/i.test(msg);
+        if (limited) cooldownUntilTimestamp = Date.now() + MIN_COOLDOWN_MS;
+        return {
+          success: false,
+          dispatches: [],
+          httpStatus: res.status,
+          latencyMs,
+          rateLimited: limited,
+          retryAfterMs: limited ? MIN_COOLDOWN_MS : null,
+          connectionStatus: limited ? 'rate_limited' : 'network_error',
+          errorCategory: limited ? 'RATE_LIMIT' : 'QUERY_REJECTED',
+          error: limited ? `GDELT 429 (Trop de requêtes) : ${msg}` : `Requête refusée par GDELT : ${msg}`,
+          totalArticlesCount: 0,
+          endpointUsed,
+          isProxy,
+          cacheStatus,
+          ...queryMeta,
+        };
+      }
+      const data = parsedJson ?? {};
+      if (parsedJson === null) {
         return {
           success: false,
           dispatches: [],
@@ -586,6 +661,7 @@ export async function fetchLiveGdeltDispatches(
         endpointUsed,
         isProxy,
         cacheStatus,
+        ...queryMeta,
       };
     }
 

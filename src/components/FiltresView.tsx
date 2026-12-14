@@ -1,6 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Dispatch, FilterState, SavedPreset } from '../types';
-import { buildGdeltQueryUrl } from '../services/gdeltService';
+import { Dispatch, FilterState, SavedPreset, SourceScope } from '../types';
+import { buildGdeltQueryUrl, buildGdeltQuery, PRESS_SOURCES } from '../services/gdeltService';
+import { createDefaultFilters } from '../utils/filterDefaults';
+
+const SCOPE_OPTIONS: { id: SourceScope; label: string; hint: string }[] = [
+  {
+    id: 'press',
+    label: 'Agences + presse',
+    hint: `Agences cochées + ${Object.keys(PRESS_SOURCES).length} titres internationaux et français bien indexés par GDELT (recommandé).`,
+  },
+  {
+    id: 'agencies',
+    label: 'Agences seules',
+    hint: 'reuters.com, bloomberg.com, afp.com uniquement : GDELT en indexe très peu (paywall / blocage des robots), le flux est souvent vide.',
+  },
+  {
+    id: 'all',
+    label: 'Toutes sources',
+    hint: 'Tout le web d’actualité indexé par GDELT (≈ 65 langues). Nécessite un mot-clé ou un thème.',
+  },
+];
 
 interface FiltresViewProps {
   filters: FilterState;
@@ -69,27 +88,13 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
   };
 
   const handleReset = () => {
-    const now = new Date();
-    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const fmt = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ');
-    const initial: FilterState = {
-      agencies: { reuters: true, bloomberg: true, afp: true },
-      excludeThirdParty: true,
-      keyword: '',
-      timeWindow: '24h',
-      sortMode: 'recent',
-      startDate: fmt(yesterday),
-      endDate: fmt(now),
-      language: 'FR',
-      batchLimit: 25,
-      activeTopics: ['Banques Centrales & Taux', 'Tech & IA'],
-      urlSanitization: true,
-    };
-    updateBoth(initial);
+    updateBoth(createDefaultFilters());
   };
 
   // Real query payload built directly by the GDELT service query builder
   const gdeltQueryUrl = useMemo(() => buildGdeltQueryUrl(localFilters, true), [localFilters]);
+  const queryWarnings = useMemo(() => buildGdeltQuery(localFilters).warnings, [localFilters]);
+  const currentScope: SourceScope = localFilters.sourceScope ?? 'press';
   const gdeltQueryPreview = useMemo(() => {
     try {
       const idx = gdeltQueryUrl.indexOf('?');
@@ -197,6 +202,30 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           </span>
         </div>
 
+        <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Périmètre des sources">
+          <div className="grid grid-cols-3 gap-1.5">
+            {SCOPE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={currentScope === opt.id}
+                onClick={() => updateBoth({ ...localFilters, sourceScope: opt.id })}
+                className={`px-2 py-2 rounded-lg font-['Geist'] text-xs font-semibold border transition-colors ${
+                  currentScope === opt.id
+                    ? 'bg-[#38bdf8] text-[#00354a] border-[#38bdf8]'
+                    : 'bg-[#171f33] text-[#bdc8d1] border-[#222a3d] hover:bg-[#222a3d]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <p className="font-['Source_Serif_4'] text-[11px] text-[#bdc8d1] px-1">
+            {SCOPE_OPTIONS.find((o) => o.id === currentScope)?.hint}
+          </p>
+        </div>
+
         <div className="flex flex-col gap-1.5">
           {/* Reuters */}
           <label className="flex items-center justify-between p-3 rounded-lg bg-[#171f33] hover:bg-[#222a3d] transition-colors cursor-pointer select-none border border-[#222a3d]">
@@ -292,7 +321,7 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
                 Exclure strictement les rediffusions & domaines tiers (filtre client)
               </span>
               <span className="font-['Source_Serif_4'] text-[#bdc8d1] text-[11px]">
-                Rejette après normalisation tout article dont l’hôte exact n’appartient pas à reuters.com, bloomberg.com ou afp.com.
+                N’affiche que les articles dont l’hôte appartient à reuters.com, bloomberg.com ou afp.com. À activer seulement avec un périmètre « Agences seules », sinon le flux sera presque vide.
               </span>
             </div>
           </div>
@@ -359,7 +388,7 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           <span className="font-['Geist'] text-[11px] uppercase tracking-wider text-[#bdc8d1] shrink-0 mr-1">
             Opérateurs:
           </span>
-          {['AND', 'OR', 'NOT', '"Expression exacte"', 'near:10'].map((op) => (
+          {['OR', 'NOT', '"Expression exacte"'].map((op) => (
             <button
               key={op}
               onClick={() => handleAddOperator(op)}
@@ -596,6 +625,13 @@ export const FiltresView: React.FC<FiltresViewProps> = ({
           <code className="font-mono text-[11px] leading-relaxed text-[#c4e7ff] break-all bg-[#171f33]/60 p-2 rounded block select-all">
             {gdeltQueryPreview}
           </code>
+          {queryWarnings.length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-[11px] text-amber-300 font-mono">
+              {queryWarnings.map((w) => (
+                <li key={w}>⚠ {w}</li>
+              ))}
+            </ul>
+          )}
         </div>
       </section>
 

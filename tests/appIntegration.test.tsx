@@ -74,6 +74,12 @@ describe('NewsScope Full UI + IndexedDB + GDELT Integration Tests', () => {
     window.fetch = stubFetch as typeof fetch;
     globalThis.fetch = stubFetch as typeof fetch;
 
+    // Le filtre strict n'est plus actif par défaut (V3) : on l'active explicitement pour ce scénario
+    window.localStorage.setItem(
+      'newsscope_last_filters_v3',
+      JSON.stringify({ sourceScope: 'agencies', excludeThirdParty: true })
+    );
+
     render(<App />);
 
     // 1. Live article from reuters.com appears; third-party article is excluded by excludeThirdParty=true

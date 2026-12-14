@@ -50,6 +50,9 @@ describe('GDELT Query Builder, Client Resilience, Express Proxy & Cloudflare Pag
     assert.ok(frTopicsUrl.includes('timespan=7d'));
     assert.ok(frTopicsUrl.includes('maxrecords=50'));
 
+    const frQuery = new URLSearchParams(frTopicsUrl.split('?')[1]).get('query') ?? '';
+    assert.ok(!/\bAND\b/.test(frQuery), 'GDELT ne connaît pas AND');
+
     const manualUrl = buildGdeltQueryUrl({
       keyword: 'inflation AND euro',
       language: 'EN',
@@ -166,6 +169,12 @@ describe('GDELT Query Builder, Client Resilience, Express Proxy & Cloudflare Pag
       if (url.includes('badjson')) {
         return new Response('<html>bad upstream</html>', { status: 200 });
       }
+      if (url.includes('badsyntax')) {
+        return new Response("Parentheses may only be used around OR'd statements.", { status: 200 });
+      }
+      if (url.includes('emptyresult')) {
+        return new Response('{}', { status: 200 });
+      }
       return new Response(
         JSON.stringify({
           articles: [
@@ -204,27 +213,44 @@ describe('GDELT Query Builder, Client Resilience, Express Proxy & Cloudflare Pag
       assert.strictEqual(ok2.headers.get('x-cache-status'), 'HIT');
       assert.strictEqual(upstreamCount, 1);
 
-      // 4. Different uncached query within 5s -> server cooldown 429
-      const cooldownRes = await originalFetch(
-        `${srv.baseUrl}/api/gdelt?query=trigger429`
-      );
+      // 4. Different uncached query within the 5s window -> queued (not rejected), then forwarded
+      resetServerProxyStateForTests({ minIntervalMs: 300, maxWaitMs: 2000 });
+      await originalFetch(`${srv.baseUrl}/api/gdelt?query=warmup`);
+      const queuedStart = Date.now();
+      const queued = await originalFetch(`${srv.baseUrl}/api/gdelt?query=emptyresult`);
+      assert.ok(Date.now() - queuedStart >= 200, 'la requête doit attendre son créneau');
+      assert.strictEqual(queued.status, 200);
+      assert.deepStrictEqual(await queued.json(), { articles: [] });
+
+      // 4b. Queue saturated (wait > maxWaitMs) -> 429 BYPASS with Retry-After
+      resetServerProxyStateForTests({ minIntervalMs: 5000, maxWaitMs: 100 });
+      await originalFetch(`${srv.baseUrl}/api/gdelt?query=warmup2`);
+      const cooldownRes = await originalFetch(`${srv.baseUrl}/api/gdelt?query=trigger429`);
       assert.strictEqual(cooldownRes.status, 429);
+      assert.strictEqual(cooldownRes.headers.get('x-cache-status'), 'BYPASS');
       assert.ok(cooldownRes.headers.get('retry-after'));
 
       // 5. Reset cooldown -> upstream 429 forwarded
-      resetServerProxyStateForTests();
+      resetServerProxyStateForTests({ minIntervalMs: 0 });
       const upstream429 = await originalFetch(
         `${srv.baseUrl}/api/gdelt?query=trigger429`
       );
       assert.strictEqual(upstream429.status, 429);
       assert.strictEqual(upstream429.headers.get('retry-after'), '9');
 
-      // 6. Reset cooldown -> invalid JSON upstream returns 502
-      resetServerProxyStateForTests();
+      // 6. Reset cooldown -> invalid (HTML) upstream returns 502
+      resetServerProxyStateForTests({ minIntervalMs: 0 });
       const badJsonRes = await originalFetch(
         `${srv.baseUrl}/api/gdelt?query=badjson`
       );
       assert.strictEqual(badJsonRes.status, 502);
+
+      // 6b. GDELT plain-text syntax error -> 400 carrying GDELT's message
+      const syntaxRes = await originalFetch(`${srv.baseUrl}/api/gdelt?query=badsyntax`);
+      assert.strictEqual(syntaxRes.status, 400);
+      const syntaxBody = (await syntaxRes.json()) as { message: string };
+      assert.ok(syntaxBody.message.includes('Parentheses'));
+      resetServerProxyStateForTests();
 
       // 7. Unknown /api route -> JSON 404 (not index.html)
       const unknownApi = await originalFetch(`${srv.baseUrl}/api/unknown`);
@@ -270,6 +296,9 @@ describe('GDELT Query Builder, Client Resilience, Express Proxy & Cloudflare Pag
         if (url.includes('cfbadjson')) {
           return new Response('not json', { status: 200 });
         }
+        if (url.includes('cfhtml')) {
+          return new Response('<!DOCTYPE html><html></html>', { status: 200 });
+        }
         return new Response(JSON.stringify({ articles: [{ url: 'https://www.afp.com/fr/test', title: 'CF AFP' }] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -297,9 +326,16 @@ describe('GDELT Query Builder, Client Resilience, Express Proxy & Cloudflare Pag
       assert.strictEqual(res429.status, 429);
       assert.strictEqual(res429.headers.get('retry-after'), '7');
 
-      // 502 invalid JSON
-      const res502 = await onRequestGet({
+      // GDELT plain-text error -> 400 with message (not cached)
+      const res400 = await onRequestGet({
         request: new Request('https://newsscope.pages.dev/api/gdelt?query=cfbadjson'),
+      });
+      assert.strictEqual(res400.status, 400);
+      assert.ok(((await res400.json()) as { message: string }).message.includes('not json'));
+
+      // 502 HTML upstream
+      const res502 = await onRequestGet({
+        request: new Request('https://newsscope.pages.dev/api/gdelt?query=cfhtml'),
       });
       assert.strictEqual(res502.status, 502);
     } finally {

@@ -1,23 +1,26 @@
-# Charte de Confidentialité & Protection des Données
+# Confidentialité
 
-## 1. Principes Fondamentaux
+> Contenu à valider par une personne responsable avant publication comme document définitif.
 
-NewsScope Wire est conçu selon le principe de **confidentialité dès la conception (Privacy by Design)** :
-- **Zéro télémétrie externe :** Aucun script Google Analytics, Meta Pixel, Mixpanel ou autre traceur tiers n'est inclus.
-- **Zéro cookie publicitaire :** L'application n'utilise ni cookie tiers ni cookie de session persistante.
-- **Stockage souverain :** Tous les favoris, notes d'analyse et dépêches mises en cache sont conservés exclusivement sur votre appareil dans la base locale `IndexedDB` (`NewsScope_v1`).
+## Principes
 
-## 2. Assainissement des URL Anti-Tracking
+- **Aucun traçage** : pas d'outil d'analyse, pas de publicité, pas de cookie.
+- **Aucun compte** : rien n'est envoyé sur vous à un serveur.
+- **Données sur l'appareil** : favoris, archives, cache et réglages restent dans le navigateur (IndexedDB et `localStorage`).
 
-Avant toute indexation ou ouverture d'article, NewsScope applique la fonction `sanitizeUrl` qui élimine l'ensemble des paramètres d'attribution publicitaire :
-- `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`
-- `fbclid` (identifiant de clic Meta)
-- `gclid` (identifiant de clic Google Ads)
-- `cmpid` (identifiant de campagne média)
-- `taid`, `igshid`, `ref`, `source`
+## Réseau
 
-## 3. Droit à l'Effacement & Souveraineté des Données
+- Le navigateur n'appelle que le site NewsScope lui-même (`/api/news`).
+- C'est le Worker NewsScope qui télécharge les flux RSS des rédactions ; les sites des rédactions
+  ne reçoivent pas vos requêtes de lecture du flux.
+- Ouvrir un article (« Lire l'article sur … ») vous emmène sur le site de la rédaction, soumis à sa propre politique.
+- Les images des cartes sont chargées directement depuis les serveurs des rédactions, qui voient donc votre adresse IP.
 
-L'utilisateur dispose d'un contrôle total sur ses données locales :
-- Bouton **« Vider le cache »** ou **« Purger le stockage local »** dans l'onglet Favoris : supprime immédiatement et irrévocablement l'ensemble des enregistrements de la base IndexedDB.
-- Bouton **« Exporter JSON »** : permet de télécharger l'intégralité de ses favoris au format ouvert standard RFC 8259 sans aucune dépendance envers un serveur.
+## Liens nettoyés
+
+Les paramètres de suivi sont retirés des liens : `utm_*`, `at_*`, `xtor`, `fbclid`, `gclid`, `cmpid`, `ref`.
+
+## Effacement
+
+Onglet **Favoris** : « Vider le cache » supprime le cache des articles ; « Tout effacer… » supprime aussi
+favoris et archives (après confirmation).

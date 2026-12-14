@@ -1,12 +1,12 @@
 /**
- * NewsScope — Service Worker PWA (v2.0.0)
+ * NewsScope — Service Worker PWA (v4.0.0)
  * Stratégie :
- * - Network-First pour /api/gdelt (jamais servi depuis le cache statique SPA)
+ * - Réseau uniquement pour /api/* (jamais servi depuis le cache statique)
  * - Cache-First avec mise à jour réseau en arrière-plan pour les assets statiques same-origin
  * - Fallback offline propre pour navigations et réponses 503 explicites pour ressources manquantes
  */
 
-const CACHE_NAME = 'newsscope-static-v2.0.0';
+const CACHE_NAME = 'newsscope-static-v4.0.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -43,8 +43,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Appels API GDELT ou proxy /api/gdelt : strictement réseau (réponse JSON 503 si hors-ligne)
-  if (url.pathname.startsWith('/api/') || url.hostname.includes('gdeltproject.org')) {
+  // Appels API : strictement réseau (réponse JSON 503 si hors-ligne)
+  if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(request).catch(() => {
         return new Response(

@@ -1,55 +1,62 @@
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { type WorkerEnv } from '../worker/index';
-import { GDELT_DOC_API } from '../shared/gdeltProxy';
+import { FEEDS } from '../shared/feeds';
+
+const RSS = (title: string) =>
+  `<rss><channel><item><title>${title}</title><link>https://site.example/${encodeURIComponent(title)}</link><pubDate>Mon, 14 Dec 2026 09:00:00 GMT</pubDate></item></channel></rss>`;
 
 const assetsCalls: string[] = [];
 const env: WorkerEnv = {
   ASSETS: {
     async fetch(request: Request) {
       assetsCalls.push(new URL(request.url).pathname);
-      return new Response('<!doctype html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+      return new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } });
     },
   },
 };
 
-describe('Point d’entrée Cloudflare Workers (worker/index.ts)', () => {
+describe('Worker Cloudflare (worker/index.ts)', () => {
   const originalFetch = globalThis.fetch;
   afterEach(() => {
     globalThis.fetch = originalFetch;
     assetsCalls.length = 0;
   });
 
-  test('les pages et fichiers statiques sont servis par ASSETS', async () => {
-    const res = await worker.fetch(new Request('https://w.example/favoris'), env);
-    assert.strictEqual(res.status, 200);
-    assert.deepStrictEqual(assetsCalls, ['/favoris']);
-  });
-
-  test('route API inconnue → 404 JSON, jamais index.html', async () => {
-    const res = await worker.fetch(new Request('https://w.example/api/nope'), env);
-    assert.strictEqual(res.status, 404);
-    assert.deepStrictEqual(await res.json(), { error: 'Route API introuvable' });
-    assert.strictEqual(assetsCalls.length, 0);
-  });
-
-  test('/api/gdelt : OPTIONS 204, POST 405, GET validé puis relayé vers GDELT', async () => {
-    const opt = await worker.fetch(new Request('https://w.example/api/gdelt', { method: 'OPTIONS' }), env);
-    assert.strictEqual(opt.status, 204);
-    const post = await worker.fetch(new Request('https://w.example/api/gdelt', { method: 'POST' }), env);
-    assert.strictEqual(post.status, 405);
-    const bad = await worker.fetch(new Request('https://w.example/api/gdelt'), env);
-    assert.strictEqual(bad.status, 400);
-
-    const seen: string[] = [];
+  test('/api/news agrège les flux et renvoie l’état de chaque source', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
-      seen.push(String(input));
-      return new Response(JSON.stringify({ articles: [] }), { status: 200 });
+      const url = String(input);
+      if (url === FEEDS[0].url) return new Response('erreur', { status: 500 });
+      return new Response(RSS(`Article ${url}`));
     }) as typeof fetch;
-    const ok = await worker.fetch(new Request('https://w.example/api/gdelt?query=ukraine'), env);
-    assert.strictEqual(ok.status, 200);
-    assert.strictEqual(ok.headers.get('x-upstream'), 'direct');
-    assert.ok(seen[0].startsWith(GDELT_DOC_API));
+
+    const res = await worker.fetch(new Request('https://w.example/api/news'), env);
+    assert.strictEqual(res.status, 200);
+    assert.match(res.headers.get('cache-control') ?? '', /s-maxage=600/);
+    const body = (await res.json()) as { items: unknown[]; sources: { ok: boolean }[] };
+    assert.strictEqual(body.sources.length, FEEDS.length);
+    assert.strictEqual(body.sources.filter((s) => !s.ok).length, 1);
+    assert.strictEqual(body.items.length, FEEDS.length - 1);
     assert.strictEqual(assetsCalls.length, 0);
+  });
+
+  test('/api/news : 502 si aucune source ne répond', async () => {
+    globalThis.fetch = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    const res = await worker.fetch(new Request('https://w.example/api/news'), env);
+    assert.strictEqual(res.status, 502);
+    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+  });
+
+  test('méthode non GET → 405 ; route API inconnue → 404 JSON ; le reste → fichiers statiques', async () => {
+    const post = await worker.fetch(new Request('https://w.example/api/news', { method: 'POST' }), env);
+    assert.strictEqual(post.status, 405);
+    const unknown = await worker.fetch(new Request('https://w.example/api/gdelt'), env);
+    assert.strictEqual(unknown.status, 404);
+    assert.deepStrictEqual(await unknown.json(), { error: 'Route API introuvable' });
+    const page = await worker.fetch(new Request('https://w.example/favoris'), env);
+    assert.strictEqual(page.status, 200);
+    assert.deepStrictEqual(assetsCalls, ['/favoris']);
   });
 });

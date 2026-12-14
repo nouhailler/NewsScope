@@ -1,19 +1,11 @@
 import React, { useState } from 'react';
 import { Dispatch } from '../types';
-import { getSourceInfo, toDisplayName } from '../utils/sourceStyle';
-import {
-  formatLocalDateTime,
-  formatRelativeShort,
-  isBreaking,
-  parseTimestamp,
-} from '../utils/timeFormat';
+import { sourceDotClass } from '../utils/sourceStyle';
+import { formatLocalDateTime, formatRelativeShort, isBreaking, parseTimestamp } from '../utils/timeFormat';
 
-const PROVENANCE_TAG: Partial<
-  Record<Dispatch['provenance'], { label: string; icon: string; cls: string }>
-> = {
+const PROVENANCE_TAG: Partial<Record<Dispatch['provenance'], { label: string; icon: string; cls: string }>> = {
   archive: { label: 'Archive', icon: 'inventory_2', cls: 'text-success' },
   cache: { label: 'Cache 24 h', icon: 'cached', cls: 'text-on-surface-variant' },
-  demo: { label: 'Démo', icon: 'science', cls: 'text-warning' },
 };
 
 export interface DispatchCardProps {
@@ -24,20 +16,18 @@ export interface DispatchCardProps {
   /** « lead » : article à la une, grand format */
   variant?: 'lead' | 'standard';
   now?: Date;
-  /** Affiche l'étiquette de provenance (archive, cache, démo) */
+  /** Affiche l'étiquette de provenance (archive, cache) */
   showProvenance?: boolean;
 }
 
 /** Ligne source · heure, commune aux deux formats de carte */
 const SourceMeta: React.FC<{ dispatch: Dispatch; now: Date }> = ({ dispatch, now }) => {
-  const source = getSourceInfo(dispatch);
-  const date = parseTimestamp(dispatch.timestamp);
-  const breaking = !dispatch.isMock && isBreaking(date, now);
+  const date = parseTimestamp(dispatch.publishedAt ?? undefined);
   return (
     <div className="flex items-center gap-1.5 min-w-0 font-sans text-xs">
-      <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${source.dotClass}`} />
-      <span className={`font-semibold uppercase tracking-wider text-[11px] truncate ${source.textClass}`}>
-        {toDisplayName(source.label)}
+      <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${sourceDotClass(dispatch.sourceId)}`} />
+      <span className="font-semibold uppercase tracking-wider text-[11px] truncate text-on-surface">
+        {dispatch.sourceName}
       </span>
       <span aria-hidden="true" className="text-outline">
         ·
@@ -47,9 +37,9 @@ const SourceMeta: React.FC<{ dispatch: Dispatch; now: Date }> = ({ dispatch, now
         title={formatLocalDateTime(date)}
         className="text-on-surface-variant whitespace-nowrap"
       >
-        {dispatch.isMock ? 'Démo' : formatRelativeShort(date, now)}
+        {formatRelativeShort(date, now)}
       </time>
-      {breaking && (
+      {isBreaking(date, now) && (
         <span className="inline-flex items-center gap-1 ml-0.5 px-1.5 py-px rounded-full bg-success/15 text-success text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap">
           <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
           Nouveau
@@ -59,23 +49,13 @@ const SourceMeta: React.FC<{ dispatch: Dispatch; now: Date }> = ({ dispatch, now
   );
 };
 
-const BookmarkButton: React.FC<{ dispatch: Dispatch; isSaved: boolean; onToggle: () => void }> = ({
-  dispatch,
-  isSaved,
-  onToggle,
-}) => (
+const BookmarkButton: React.FC<{ isSaved: boolean; onToggle: () => void }> = ({ isSaved, onToggle }) => (
   <button
     type="button"
     onClick={onToggle}
     aria-label={isSaved ? 'Retirer des favoris' : 'Ajouter aux favoris'}
     aria-pressed={isSaved}
-    title={
-      dispatch.isMock
-        ? 'Favori de démonstration (isolé du flux réel)'
-        : isSaved
-        ? 'Retirer des favoris'
-        : 'Ajouter aux favoris (disponible hors-ligne)'
-    }
+    title={isSaved ? 'Retirer des favoris' : 'Ajouter aux favoris (disponible hors-ligne)'}
     className={`relative z-10 shrink-0 w-9 h-9 -mr-1.5 rounded-full flex items-center justify-center transition-colors ${
       isSaved
         ? 'text-secondary bg-secondary-container/15'
@@ -93,7 +73,7 @@ const BookmarkButton: React.FC<{ dispatch: Dispatch; isSaved: boolean; onToggle:
 );
 
 /**
- * Carte d'article du flux : image, source, heure relative et titre.
+ * Carte d'article : image, source, heure relative, titre et chapô.
  * Toute la carte est cliquable (lien étiré sur le titre) ; le bouton favori reste indépendant.
  */
 export const DispatchCard: React.FC<DispatchCardProps> = ({
@@ -106,14 +86,13 @@ export const DispatchCard: React.FC<DispatchCardProps> = ({
   showProvenance = false,
 }) => {
   const [imageFailed, setImageFailed] = useState(false);
-  const source = getSourceInfo(dispatch);
-  const showImage = Boolean(dispatch.mediaImage) && !imageFailed;
+  const showImage = Boolean(dispatch.image) && !imageFailed;
   const provenanceTag = showProvenance ? PROVENANCE_TAG[dispatch.provenance] : undefined;
   const isLead = variant === 'lead';
 
   const image = showImage ? (
     <img
-      src={dispatch.mediaImage}
+      src={dispatch.image}
       alt=""
       loading={isLead ? 'eager' : 'lazy'}
       decoding="async"
@@ -133,28 +112,6 @@ export const DispatchCard: React.FC<DispatchCardProps> = ({
     </button>
   );
 
-  const extras = (
-    <>
-      {dispatch.isThirdPartyMention && (
-        <p className="flex items-center gap-1 font-sans text-[11px] font-medium text-warning">
-          <span aria-hidden="true" className="material-symbols-outlined text-[14px]">
-            info
-          </span>
-          Rediffusion tierce : origine non vérifiée
-        </p>
-      )}
-      {dispatch.marketMetric && (
-        <p className="font-mono text-[11px] text-on-surface-variant">
-          {dispatch.marketMetric.label} :{' '}
-          <strong className="text-on-surface">{dispatch.marketMetric.value}</strong>{' '}
-          <span className={dispatch.marketMetric.isPositive ? 'text-success' : 'text-danger'}>
-            {dispatch.marketMetric.change}
-          </span>
-        </p>
-      )}
-    </>
-  );
-
   const footer = (
     <div className="mt-auto flex items-center justify-between gap-2 pt-1">
       <div className="flex items-center gap-2 min-w-0 font-mono text-[11px] text-outline">
@@ -166,13 +123,9 @@ export const DispatchCard: React.FC<DispatchCardProps> = ({
             {provenanceTag.label}
           </span>
         )}
-        <span className="truncate">{source.domain}</span>
+        <span className="truncate">{dispatch.site}</span>
       </div>
-      <BookmarkButton
-        dispatch={dispatch}
-        isSaved={isSaved}
-        onToggle={() => onToggleFavorite(dispatch.id)}
-      />
+      <BookmarkButton isSaved={isSaved} onToggle={() => onToggleFavorite(dispatch.id)} />
     </div>
   );
 
@@ -196,7 +149,11 @@ export const DispatchCard: React.FC<DispatchCardProps> = ({
           <h2 className="font-display text-[24px] sm:text-[28px] lg:text-[32px] leading-[1.15] font-semibold tracking-tight text-on-surface">
             {titleButton}
           </h2>
-          {extras}
+          {dispatch.summary && (
+            <p className="font-serif text-base leading-relaxed text-on-surface-variant line-clamp-3">
+              {dispatch.summary}
+            </p>
+          )}
           {footer}
         </div>
       </article>
@@ -215,7 +172,6 @@ export const DispatchCard: React.FC<DispatchCardProps> = ({
         <h3 className="font-display text-[16.5px] sm:text-[18px] leading-snug font-semibold text-on-surface line-clamp-4 md:line-clamp-3">
           {titleButton}
         </h3>
-        {extras}
         {footer}
       </div>
     </article>

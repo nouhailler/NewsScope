@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "NewsScope Wire",
+  "name": "NewsScope",
   "short_name": "NewsScope",
-  "description": "Terminal de téléscripteur géopolitique et financier en direct (GDELT DOC 2.0).",
+  "description": "Lecteur d'actualités : flux RSS des grandes rédactions françaises et internationales, favoris hors-ligne, sans pistage.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

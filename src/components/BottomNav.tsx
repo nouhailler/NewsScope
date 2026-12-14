@@ -10,7 +10,7 @@ interface BottomNavProps {
 const TABS: { id: ActiveTab; label: string; icon: string }[] = [
   { id: 'flux-direct', label: 'Flux', icon: 'newspaper' },
   { id: 'favoris', label: 'Favoris', icon: 'bookmark' },
-  { id: 'filtres', label: 'Filtres', icon: 'tune' },
+  { id: 'sources', label: 'Sources', icon: 'rss_feed' },
   { id: 'a-propos', label: 'À propos', icon: 'info' },
 ];
 

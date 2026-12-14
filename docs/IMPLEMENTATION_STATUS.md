@@ -10,7 +10,8 @@
 
 | Composant / Fonctionnalité | Statut | Fichier(s) Source | Preuve / Validation |
 | :--- | :--- | :--- | :--- |
-| **Proxy Edge Cloudflare Pages** | `FONCTIONNEL ET VÉRIFIÉ` (logique) / déploiement à valider sur Cloudflare | `functions/api/gdelt.ts`, `shared/gdeltProxy.ts`, `public/_routes.json`, `wrangler.toml` | Handler `onRequestOptions` + `onRequestGet` testé avec `caches.default`, `429`, `502` et validation stricte dans `tests/gdeltIntegration.test.ts`. |
+| **Proxy Edge Cloudflare Pages** | `FONCTIONNEL ET VÉRIFIÉ` (logique) / déploiement à valider sur Cloudflare | `functions/api/gdelt.ts`, `shared/gdeltProxy.ts`, `public/_routes.json` | Handler `onRequestOptions` + `onRequestGet` testé avec `caches.default`, `429`, `502` et validation stricte dans `tests/gdeltIntegration.test.ts`. |
+| **Cloudflare Workers** | `FONCTIONNEL ET VÉRIFIÉ` en local (`wrangler dev`, `wrangler deploy --dry-run`) / déploiement à valider sur Cloudflare | `worker/index.ts`, `wrangler.toml`, `public/.assetsignore` | Routage statique / SPA / `/api/*` testé dans `tests/worker.test.ts`. |
 | **Serveur & Proxy Express Node.js** | `FONCTIONNEL ET VÉRIFIÉ` | `server.ts`, `shared/gdeltProxy.ts` | Validation `400`, cache mémoire `MISS`/`HIT`, anti-rafale 5s, forwarding `429`, `404` JSON sur `/api/*` inconnue testés sur port dynamique dans `tests/gdeltIntegration.test.ts`. |
 | **Connecteur Client GDELT DOC 2.0** | `FONCTIONNEL ET VÉRIFIÉ` (avec simulation réseau) | `src/services/gdeltService.ts` | Cooldown 5s, respect `Retry-After`, retry borné `502`/`503`/`504`/timeout, `AbortController`, garde `latestRequestSeq`, détection HTML SPA. Couvert par `gdeltService.test.ts` + `gdeltIntegration.test.ts`. |
 | **Normalisation, Anti-Spoofing & SHA-256** | `FONCTIONNEL ET VÉRIFIÉ` | `src/services/gdeltNormalizer.ts` | Validation stricte de domaine, classement `other`, hygiène URL (`cleanedUrl`) et SHA-256 FIPS 180-4 testés (`gdeltNormalizer.test.ts`, `DetailView`). |

@@ -5,7 +5,8 @@ import {
   calculateStorageSize,
   exportFavoritesAsJson,
 } from '../utils/storage';
-import { FreshnessBanner } from './FreshnessBanner';
+import { DispatchCard } from './DispatchCard';
+import { chipLabelFor, getSourceInfo } from '../utils/sourceStyle';
 
 interface FavorisViewProps {
   allDispatches: Dispatch[];
@@ -63,29 +64,24 @@ export const FavorisView: React.FC<FavorisViewProps> = ({
     cachedDispatches,
   ]);
 
-  const agencyCounts = useMemo(
-    () => ({
-      all: baseDispatches.length,
-      reuters: baseDispatches.filter((d) => d.agency === 'reuters').length,
-      bloomberg: baseDispatches.filter((d) => d.agency === 'bloomberg').length,
-      afp: baseDispatches.filter((d) => d.agency === 'afp').length,
-      other: baseDispatches.filter((d) => d.agency === 'other').length,
-    }),
-    [baseDispatches]
-  );
+  const sourceChips = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; dotClass: string; count: number }>();
+    for (const d of baseDispatches) {
+      const info = getSourceInfo(d);
+      const entry = map.get(info.key);
+      if (entry) entry.count += 1;
+      else map.set(info.key, { key: info.key, label: chipLabelFor(info), dotClass: info.dotClass, count: 1 });
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'fr'));
+  }, [baseDispatches]);
 
   const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return baseDispatches.filter((d) => {
-      if (selectedAgency !== 'all' && d.agency !== selectedAgency) {
-        return false;
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchTitle = d.title.toLowerCase().includes(q);
-        const matchExcerpt = d.excerpt.toLowerCase().includes(q);
-        const matchDomain = (d.sourceDomain || '').toLowerCase().includes(q);
-        const matchNote = d.analystNote?.toLowerCase().includes(q);
-        if (!matchTitle && !matchExcerpt && !matchDomain && !matchNote) return false;
+      if (selectedAgency !== 'all' && getSourceInfo(d).key !== selectedAgency) return false;
+      if (q) {
+        const haystack = [d.title, d.excerpt, d.sourceDomain || '', d.analystNote || ''].join(' ').toLowerCase();
+        if (!haystack.includes(q)) return false;
       }
       return true;
     });
@@ -112,459 +108,253 @@ export const FavorisView: React.FC<FavorisViewProps> = ({
     }
   };
 
-  const handleCopyLink = async (d: Dispatch) => {
-    const targetUrl = d.cleanedUrl || d.canonicalUrl;
-    try {
-      await navigator.clipboard?.writeText(targetUrl);
-      showToast('Lien assaini copié dans le presse-papier');
-    } catch {
-      showToast('Copie presse-papier indisponible');
-    }
-  };
-
   const realSavedCount = archivedDispatches.length + cachedDispatches.length;
-  const fillPct =
-    baseDispatches.length === 0 ? 0 : Math.min(100, Math.max(6, Math.round((baseDispatches.length / 250) * 100)));
+  const secondaryButton =
+    'inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-surface-container-high font-sans text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-40';
 
   return (
-    <div className="flex flex-col w-full max-w-3xl mx-auto px-3 sm:px-4 space-y-4 pb-28 pt-2">
-      {/* 1. Status Local & Telemetry IndexedDB */}
-      <section className="flex flex-col gap-2">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <h1 className="font-['Newsreader'] text-xl sm:text-2xl text-[#dae2fd] font-semibold tracking-tight">
-            {isDemoMode ? 'Favoris de Démonstration (Isolés)' : 'Favoris, Archives & Cache Local'}
+    <div className="flex flex-col w-full max-w-6xl mx-auto px-3 sm:px-6 gap-4 pb-28 pt-1">
+      {/* En-tête de section */}
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-on-surface">
+            {isDemoMode ? 'Favoris de démonstration' : 'Favoris'}
           </h1>
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#222a3d] border border-emerald-400/30">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            <span className="font-['Geist'] text-[10px] uppercase tracking-wider text-emerald-400 font-bold">
-              IndexedDB Schéma v2
+          <p className="font-sans text-sm text-on-surface-variant">
+            {isDemoMode
+              ? 'Registre démo isolé, jamais mélangé à vos données réelles'
+              : `${favoriteIds.length} favori(s) · ${archivedDispatches.length} archive(s) · ${cachedDispatches.length} en cache 24 h · ${calculateStorageSize(baseDispatches)}`}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={handleExport} disabled={filtered.length === 0} className={secondaryButton}>
+            <span aria-hidden="true" className="material-symbols-outlined text-[17px]">
+              {exportFilename ? 'check_circle' : 'file_download'}
             </span>
+            {exportFilename ? `Exporté (${filtered.length}) ✓` : 'Exporter JSON'}
+          </button>
+          {!isDemoMode && onPurgeCacheOnly && (
+            <button type="button" onClick={() => setConfirmAction('cache')} className={secondaryButton}>
+              <span aria-hidden="true" className="material-symbols-outlined text-[17px]">
+                cached
+              </span>
+              Vider cache 24h
+            </button>
+          )}
+          {!isDemoMode && (
+            <button
+              type="button"
+              onClick={() => setConfirmAction('all')}
+              className={`${secondaryButton} !text-danger hover:!bg-danger/10`}
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-[17px]">
+                delete_sweep
+              </span>
+              Tout purger…
+            </button>
+          )}
+        </div>
+      </header>
+
+      {isDemoMode && (
+        <div className="flex items-start gap-3 px-3 py-2.5 rounded-xl bg-warning/10 border border-warning/30 font-sans text-xs text-on-surface">
+          <span aria-hidden="true" className="material-symbols-outlined text-warning text-[20px] shrink-0">
+            science
+          </span>
+          <span>
+            Mode Démonstration actif : seuls les favoris synthétiques (<code>demo_favorites</code>) sont affichés ici.
+            Ils ne contaminent ni le cache réel ni le mode hors-ligne.
+          </span>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div
+          role="alertdialog"
+          aria-label="Confirmation de suppression"
+          className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-danger/10 border border-danger/40 font-sans text-sm"
+        >
+          <span className="text-danger">
+            {confirmAction === 'cache'
+              ? 'Supprimer uniquement le cache temporaire 24h (les archives et favoris restent intacts) ?'
+              : 'Purger définitivement tous les favoris réels, archives et le cache local IndexedDB ?'}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmAction(null)}
+              className="h-9 px-3 rounded-lg bg-surface-container-high text-on-surface text-xs font-semibold"
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (confirmAction === 'cache') {
+                  await onPurgeCacheOnly?.();
+                  showToast('Cache temporaire 24h vidé');
+                } else {
+                  onPurgeAll();
+                  showToast('Stockage local réel purgé');
+                }
+                setConfirmAction(null);
+              }}
+              className="h-9 px-3 rounded-lg bg-danger hover:opacity-90 text-on-danger text-xs font-bold"
+            >
+              Confirmer
+            </button>
           </div>
         </div>
+      )}
 
-        {/* Memory status card */}
-        <div className="bg-[#131b2e] rounded-xl p-3.5 sm:p-4 shadow-md border border-[#222a3d] space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-[18px] text-[#8ed5ff]">
-                database
+      {exportFilename && (
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-success/10 border border-success/30 font-sans text-xs">
+          <span className="flex items-center gap-2 min-w-0 text-on-surface">
+            <span aria-hidden="true" className="material-symbols-outlined text-success text-[20px]">
+              download_done
+            </span>
+            <span className="truncate">
+              {filtered.length} dépêche(s) exportée(s) · <code className="font-mono">{exportFilename}</code>
+            </span>
+          </span>
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={onOpenJsonInspector} className="h-8 px-2.5 rounded-lg text-primary font-semibold hover:bg-surface-container-high">
+              Inspecter JSON
+            </button>
+            <button type="button" onClick={handleShareArchive} className="h-8 px-2.5 rounded-lg text-primary font-semibold hover:bg-surface-container-high">
+              Copier JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => setExportFilename(null)}
+              aria-label="Fermer"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high"
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-[18px]">
+                close
               </span>
-              <span className="font-mono font-semibold text-[#8ed5ff]">
-                IndexedDB : NewsScope_v1
-              </span>
-            </div>
-            <span className="font-['Geist'] text-[#bdc8d1] text-[11px]">
-              {isDemoMode
-                ? 'Registre démo isolé'
-                : `${archivedDispatches.length} archive(s) · ${cachedDispatches.length} cache 24h`}
-            </span>
+            </button>
           </div>
+        </div>
+      )}
 
-          <div className="flex items-baseline justify-between pt-0.5">
-            <span className="font-['Newsreader'] text-base sm:text-lg text-[#dae2fd] font-semibold">
-              {baseDispatches.length} dépêche(s) dans cette vue
-            </span>
-            <span className="font-mono text-xs text-[#ffb690] font-medium">
-              {calculateStorageSize(baseDispatches)}
-            </span>
-          </div>
-
-          <div className="w-full bg-[#2d3449] h-1.5 rounded-full overflow-hidden">
-            <div
-              className="bg-[#38bdf8] h-full rounded-full transition-all duration-300"
-              style={{ width: `${fillPct}%` }}
-            />
-          </div>
-
+      {/* Onglets de provenance + recherche */}
+      <section aria-label="Affiner les favoris" className="flex flex-col gap-2.5">
+        <div className="flex flex-col md:flex-row md:items-center gap-2.5">
           {!isDemoMode && (
-            <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+            <div role="group" aria-label="Type de stockage" className="inline-flex self-start p-0.5 rounded-lg bg-surface-container border border-surface-container-high">
               {(
                 [
-                  { id: 'favorites', label: `Favoris (${favoriteIds.length})` },
-                  { id: 'archives', label: `Archives (${archivedDispatches.length})` },
-                  { id: 'cache', label: `Cache 24h (${cachedDispatches.length})` },
+                  { id: 'favorites', label: 'Favoris', count: favoriteIds.length },
+                  { id: 'archives', label: 'Archives', count: archivedDispatches.length },
+                  { id: 'cache', label: 'Cache 24 h', count: cachedDispatches.length },
                 ] as const
               ).map((tab) => (
                 <button
                   key={tab.id}
+                  type="button"
+                  aria-pressed={provenanceFilter === tab.id}
                   onClick={() => setProvenanceFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded font-mono text-[11px] font-semibold transition-colors ${
+                  className={`h-8 px-3 rounded-md font-sans text-xs font-medium whitespace-nowrap transition-colors ${
                     provenanceFilter === tab.id
-                      ? 'bg-[#38bdf8] text-[#00354a]'
-                      : 'bg-[#171f33] text-[#bdc8d1] hover:text-[#dae2fd]'
+                      ? 'bg-surface-container-highest light:bg-surface-container-low text-on-surface shadow-sm'
+                      : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
-                  {tab.label}
+                  {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
                 </button>
               ))}
             </div>
           )}
-        </div>
-      </section>
-
-      {isDemoMode && (
-        <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200 text-xs flex items-center gap-2">
-          <span className="material-symbols-outlined text-amber-300 text-[18px] shrink-0">
-            science
-          </span>
-          <span>
-            Mode Démonstration actif : seuls les favoris synthétiques (<code>demo_favorites</code>) sont affichés ici. Ils ne contaminent ni le cache réel ni le mode hors-ligne.
-          </span>
-        </div>
-      )}
-
-      {/* 2. Toolbar, Search & Maintenance Actions */}
-      <section className="flex flex-col gap-2.5">
-        <div className="relative w-full">
-          <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[#87929a] text-[18px]">
-            search
-          </span>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filtrer par mot-clé, domaine ou titre..."
-            className="w-full pl-9 pr-12 py-2.5 bg-[#171f33] rounded-lg font-['Geist'] text-xs sm:text-sm text-[#dae2fd] placeholder:text-[#87929a] focus:outline-none focus:bg-[#222a3d] transition-colors border border-[#222a3d]"
-          />
+          <label className="relative flex-1 flex items-center">
+            <span className="sr-only">Filtrer les favoris</span>
+            <span aria-hidden="true" className="material-symbols-outlined absolute left-3 text-[19px] text-outline">
+              search
+            </span>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filtrer par mot-clé, domaine ou titre..."
+              className="w-full h-10 pl-10 pr-3 rounded-lg bg-surface-container-low border border-surface-container-high text-on-surface placeholder:text-outline font-sans text-sm focus:outline-none focus:border-primary-container transition-colors"
+            />
+          </label>
         </div>
 
-        {/* Agency Filter Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
-          <button
-            onClick={() => setSelectedAgency('all')}
-            className={`px-3 py-1.5 rounded-full font-['Geist'] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-              selectedAgency === 'all'
-                ? 'bg-[#8ed5ff] text-[#00354a]'
-                : 'bg-[#171f33] text-[#dae2fd] hover:bg-[#222a3d]'
-            }`}
-          >
-            <span>Toutes</span>
-            <span className="px-1.5 py-0.2 rounded-full font-mono text-[10px] bg-black/20">
-              {agencyCounts.all}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setSelectedAgency('reuters')}
-            className={`px-3 py-1.5 rounded-full font-['Geist'] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-              selectedAgency === 'reuters'
-                ? 'bg-[#ffb690] text-[#552100]'
-                : 'bg-[#171f33] text-[#dae2fd] hover:bg-[#222a3d]'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#ec6a06]" />
-            <span>Reuters</span>
-            <span className="px-1.5 py-0.2 rounded-full font-mono text-[10px] bg-black/20">
-              {agencyCounts.reuters}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setSelectedAgency('bloomberg')}
-            className={`px-3 py-1.5 rounded-full font-['Geist'] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-              selectedAgency === 'bloomberg'
-                ? 'bg-[#e1bfff] text-[#490080]'
-                : 'bg-[#171f33] text-[#dae2fd] hover:bg-[#222a3d]'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#ce9bff]" />
-            <span>Bloomberg</span>
-            <span className="px-1.5 py-0.2 rounded-full font-mono text-[10px] bg-black/20">
-              {agencyCounts.bloomberg}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setSelectedAgency('afp')}
-            className={`px-3 py-1.5 rounded-full font-['Geist'] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-              selectedAgency === 'afp'
-                ? 'bg-[#38bdf8] text-[#004965]'
-                : 'bg-[#171f33] text-[#dae2fd] hover:bg-[#222a3d]'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8]" />
-            <span>AFP</span>
-            <span className="px-1.5 py-0.2 rounded-full font-mono text-[10px] bg-black/20">
-              {agencyCounts.afp}
-            </span>
-          </button>
-
-          {agencyCounts.other > 0 && (
-            <button
-              onClick={() => setSelectedAgency('other')}
-              className={`px-3 py-1.5 rounded-full font-['Geist'] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                selectedAgency === 'other'
-                  ? 'bg-[#bdc8d1] text-[#0b1326]'
-                  : 'bg-[#171f33] text-[#dae2fd] hover:bg-[#222a3d]'
-              }`}
-            >
-              <span>Sources tierces</span>
-              <span className="px-1.5 py-0.2 rounded-full font-mono text-[10px] bg-black/20">
-                {agencyCounts.other}
-              </span>
-            </button>
-          )}
-        </div>
-
-        {/* Maintenance Actions */}
-        <div className="flex items-center justify-between pt-1 flex-wrap gap-2">
-          <button
-            onClick={handleExport}
-            disabled={filtered.length === 0}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-['Geist'] text-xs font-semibold transition-colors shadow-sm disabled:opacity-40 ${
-              exportFilename
-                ? 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/40'
-                : 'bg-[#171f33] hover:bg-[#222a3d] text-[#8ed5ff]'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">
-              {exportFilename ? 'check_circle' : 'file_download'}
-            </span>
-            <span>
-              {exportFilename
-                ? `Exporté (${filtered.length} dépêche(s)) ✓`
-                : 'Exporter JSON'}
-            </span>
-          </button>
-
-          {!isDemoMode && (
-            <div className="flex items-center gap-2">
-              {onPurgeCacheOnly && (
+        {sourceChips.length > 1 && (
+          <div role="group" aria-label="Filtrer par source" className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {[{ key: 'all', label: 'Toutes', dotClass: '', count: baseDispatches.length }, ...sourceChips].map((chip) => {
+              const active = selectedAgency === chip.key;
+              return (
                 <button
-                  onClick={() => setConfirmAction('cache')}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#171f33] hover:bg-[#222a3d] text-[#bdc8d1] font-['Geist'] text-xs font-semibold transition-colors"
+                  key={chip.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedAgency(chip.key)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full border font-sans text-xs font-medium whitespace-nowrap transition-colors ${
+                    active
+                      ? 'bg-on-surface text-surface border-on-surface'
+                      : 'bg-surface-container-low border-surface-container-high text-on-surface-variant hover:text-on-surface'
+                  }`}
                 >
-                  <span className="material-symbols-outlined text-[16px]">cached</span>
-                  <span>Vider cache 24h</span>
+                  {chip.dotClass && <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${chip.dotClass}`} />}
+                  {chip.label}
+                  <span className="tabular-nums opacity-70">{chip.count}</span>
                 </button>
-              )}
-              <button
-                onClick={() => setConfirmAction('all')}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#171f33] hover:bg-rose-950/40 text-[#ffb4ab] font-['Geist'] text-xs font-semibold transition-colors"
-              >
-                <span className="material-symbols-outlined text-[16px]">delete_sweep</span>
-                <span>Tout purger...</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Inline accessible confirmation box (no window.confirm) */}
-        {confirmAction && (
-          <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-400/40 flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-xs text-rose-200 font-['Geist']">
-              {confirmAction === 'cache'
-                ? 'Supprimer uniquement le cache temporaire 24h (les archives et favoris restent intacts) ?'
-                : 'Purger définitivement tous les favoris réels, archives et le cache local IndexedDB ?'}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setConfirmAction(null)}
-                className="px-3 py-1 rounded bg-[#222a3d] text-[#dae2fd] text-xs font-semibold"
-              >
-                Annuler
-              </button>
-              <button
-                onClick={async () => {
-                  if (confirmAction === 'cache') {
-                    await onPurgeCacheOnly?.();
-                    showToast('Cache temporaire 24h vidé');
-                  } else {
-                    onPurgeAll();
-                    showToast('Stockage local réel purgé');
-                  }
-                  setConfirmAction(null);
-                }}
-                className="px-3 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
-              >
-                Confirmer
-              </button>
-            </div>
+              );
+            })}
           </div>
         )}
       </section>
 
-      {/* 3. Exported JSON Rich Banner */}
-      {exportFilename && (
-        <div className="bg-[#171f33] rounded-xl p-3 border border-emerald-400/30 shadow-lg flex flex-col gap-2 relative overflow-hidden">
-          <div className="absolute left-0 top-0 bottom-0 w-1 bg-emerald-400" />
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-emerald-400/15 flex items-center justify-center text-emerald-400 shrink-0 mt-0.5">
-                <span className="material-symbols-outlined text-[20px]">download_done</span>
-              </div>
-              <div className="flex flex-col min-w-0">
-                <h3 className="font-['Newsreader'] text-sm font-semibold text-[#dae2fd]">
-                  Fichier JSON généré avec succès
-                </h3>
-                <p className="font-['Geist'] text-xs text-[#bdc8d1] mt-0.5">
-                  {filtered.length} dépêche(s) exportée(s) • Provenance & SHA-256 inclus
-                </p>
-                <code className="font-mono text-[11px] text-[#8ed5ff] bg-[#222a3d] px-1.5 py-0.5 rounded truncate mt-1">
-                  {exportFilename}
-                </code>
-              </div>
-            </div>
-            <button
-              onClick={() => setExportFilename(null)}
-              className="text-[#bdc8d1] hover:text-[#dae2fd] p-1 rounded hover:bg-[#222a3d]"
-            >
-              <span className="material-symbols-outlined text-[16px]">close</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 pt-1 border-t border-[#222a3d]/60 pl-10">
-            <button
-              onClick={onOpenJsonInspector}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#222a3d] hover:bg-[#2d3449] text-[#8ed5ff] font-['Geist'] text-xs font-semibold transition-colors"
-            >
-              <span className="material-symbols-outlined text-[14px]">visibility</span>
-              <span>Inspecter JSON</span>
-            </button>
-            <button
-              onClick={handleShareArchive}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#222a3d] hover:bg-[#2d3449] text-[#bdc8d1] hover:text-[#dae2fd] font-['Geist'] text-xs transition-colors"
-            >
-              <span className="material-symbols-outlined text-[14px]">share</span>
-              <span>Copier JSON</span>
-            </button>
-          </div>
+      {/* Liste */}
+      {filtered.length === 0 ? (
+        <div className="flex flex-col items-center text-center gap-3 px-6 py-12 rounded-2xl bg-surface-container-low border border-surface-container-high">
+          <span className="w-14 h-14 rounded-full bg-surface-container-high flex items-center justify-center text-on-surface-variant">
+            <span aria-hidden="true" className="material-symbols-outlined text-[28px]">
+              bookmark
+            </span>
+          </span>
+          <h2 className="font-display text-xl font-semibold text-on-surface">Aucune dépêche dans cette vue</h2>
+          <p className="font-serif text-sm text-on-surface-variant max-w-sm">
+            {isDemoMode
+              ? 'Épinglez des dépêches depuis le mode Démonstration pour tester la vue favoris.'
+              : 'Touchez l’icône signet d’une dépêche pour la retrouver ici, même hors-ligne.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((dispatch) => (
+            <DispatchCard
+              key={dispatch.id}
+              dispatch={dispatch}
+              isSaved={favoriteIds.includes(dispatch.id)}
+              onToggleFavorite={(id) => {
+                const wasSaved = favoriteIds.includes(id);
+                onToggleFavorite(id);
+                showToast(wasSaved ? 'Favori retiré' : 'Ajouté aux favoris');
+              }}
+              onSelect={onSelectDispatch}
+              showProvenance
+            />
+          ))}
         </div>
       )}
 
-      {/* 4. List of Saved Dispatches */}
-      <section className="flex flex-col gap-3">
-        {filtered.length === 0 ? (
-          <div className="bg-[#131b2e] rounded-xl p-8 flex flex-col items-center justify-center text-center border border-[#222a3d]">
-            <span className="material-symbols-outlined text-[48px] text-[#87929a] mb-2">
-              cloud_off
-            </span>
-            <p className="font-['Newsreader'] text-lg text-[#dae2fd] font-semibold mb-1">
-              Aucune dépêche dans cette vue
-            </p>
-            <p className="font-['Source_Serif_4'] text-xs text-[#bdc8d1] max-w-xs mb-3">
-              {isDemoMode
-                ? 'Épinglez des dépêches depuis le mode Démonstration pour tester la vue favoris.'
-                : 'Aucun article archivé ou en cache ne correspond à votre sélection actuelle.'}
-            </p>
-          </div>
-        ) : (
-          filtered.map((dispatch) => {
-            const safeUrl = dispatch.cleanedUrl || dispatch.canonicalUrl;
-            return (
-              <article
-                key={dispatch.id}
-                className="bg-[#131b2e] rounded-xl p-3.5 sm:p-4 shadow-md relative overflow-hidden transition-all duration-200 border border-[#222a3d]"
-              >
-                <div
-                  className={`absolute left-0 top-0 bottom-0 w-1 ${
-                    dispatch.agency === 'reuters'
-                      ? 'bg-[#ec6a06]'
-                      : dispatch.agency === 'bloomberg'
-                      ? 'bg-[#ce9bff]'
-                      : dispatch.agency === 'afp'
-                      ? 'bg-[#38bdf8]'
-                      : 'bg-[#87929a]'
-                  }`}
-                />
-
-                <div className="flex items-center justify-between gap-2 mb-2 pl-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span
-                      className={`px-2 py-0.5 rounded font-['Geist'] text-[10px] font-bold tracking-wider uppercase ${dispatch.agencyClass}`}
-                    >
-                      {dispatch.agencyLabel}
-                    </span>
-                    <span className="flex items-center gap-1 font-mono text-[10px] text-emerald-400 font-semibold uppercase">
-                      <span className="material-symbols-outlined text-[13px]">offline_pin</span>
-                      <span>{dispatch.provenance}</span>
-                    </span>
-                  </div>
-                  <span className="font-mono text-xs text-[#bdc8d1]">
-                    {dispatch.isMock ? 'Jeu démo' : dispatch.timeAgo}
-                  </span>
-                </div>
-
-                <div className="pl-2 mb-1.5">
-                  <FreshnessBanner
-                    timestamp={dispatch.timestamp}
-                    isMock={dispatch.isMock}
-                    size="normal"
-                  />
-                </div>
-
-                <h2
-                  onClick={() => onSelectDispatch(dispatch.id)}
-                  className="font-['Newsreader'] text-base sm:text-lg text-[#dae2fd] font-semibold leading-snug mb-1.5 pl-2 hover:text-[#8ed5ff] cursor-pointer transition-colors"
-                >
-                  {dispatch.title}
-                </h2>
-
-                <p className="font-['Source_Serif_4'] text-xs text-[#bdc8d1] mb-2 pl-2 line-clamp-2">
-                  {dispatch.excerpt}
-                </p>
-
-                <div className="flex items-center justify-between pt-1 pl-2 border-t border-[#222a3d]/50">
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        onToggleFavorite(dispatch.id);
-                        showToast('Favori retiré');
-                      }}
-                      className="p-2 rounded-lg bg-[#171f33] hover:bg-[#222a3d] text-[#ffb690] transition-colors"
-                      title="Retirer des favoris"
-                    >
-                      <span
-                        className="material-symbols-outlined text-[18px]"
-                        style={{ fontVariationSettings: "'FILL' 1" }}
-                      >
-                        bookmark_remove
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => handleCopyLink(dispatch)}
-                      className="p-2 rounded-lg bg-[#171f33] hover:bg-[#222a3d] text-[#bdc8d1] hover:text-[#dae2fd] transition-colors"
-                      title="Copier le lien assaini"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">share</span>
-                    </button>
-                  </div>
-
-                  <a
-                    href={safeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#171f33] hover:bg-[#222a3d] text-[#bdc8d1] hover:text-[#dae2fd] font-['Geist'] text-xs transition-colors"
-                  >
-                    <span>Ouvrir l'original</span>
-                    <span className="material-symbols-outlined text-[14px]">open_in_new</span>
-                  </a>
-                </div>
-              </article>
-            );
-          })
-        )}
-      </section>
-
-      {/* 5. Storage Schema & Privacy Footer */}
-      <section className="mt-4">
-        <div className="bg-[#131b2e] rounded-xl p-3.5 sm:p-4 shadow-sm border border-[#222a3d] flex items-center justify-between flex-wrap gap-2">
-          <span className="font-mono text-[11px] text-[#bdc8d1]">
-            Schéma DB : NewsScope_v1 (v2) · {realSavedCount} dépêche(s) réelle(s) persistée(s)
-          </span>
-          <span className="font-mono text-[11px] text-emerald-400">
-            0 cookie · 0 sync serveur
-          </span>
-        </div>
-      </section>
+      <p className="pt-2 text-center font-sans text-xs text-outline">
+        {realSavedCount} dépêche(s) réelle(s) conservée(s) sur cet appareil · aucun cookie, aucune synchronisation
+        serveur.
+      </p>
 
       {toastMessage && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 bg-[#2d3449] text-[#dae2fd] px-4 py-2 rounded-lg font-['Geist'] text-xs shadow-xl flex items-center gap-2 z-50 border border-[#38bdf8]/40">
-          <span className="material-symbols-outlined text-[16px] text-emerald-400">
+        <div
+          role="status"
+          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-on-surface text-surface font-sans text-sm shadow-xl"
+        >
+          <span aria-hidden="true" className="material-symbols-outlined text-[18px]">
             check_circle
           </span>
-          <span>{toastMessage}</span>
+          {toastMessage}
         </div>
       )}
     </div>

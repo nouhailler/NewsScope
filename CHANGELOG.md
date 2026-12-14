@@ -1,5 +1,29 @@
 # Changelog — NewsScope Wire
 
+## V3.1 — 14 décembre 2026 : refonte du design
+
+### Ajouté
+- **Thème clair « papier »** en plus du thème sombre ; suit le réglage du système par défaut, bouton dans l'en-tête
+  (Système → Clair → Sombre), sans flash au chargement. Toutes les couleurs passent par des jetons CSS.
+- **Article « À la une »**, cartes avec image (miniature à droite sur mobile), regroupement par jour,
+  grille 2–3 colonnes sur tablette/ordinateur, squelettes de chargement.
+- **Puces de sources dynamiques** (Le Monde, BBC, AFP…) construites à partir des articles réellement reçus.
+- Navigation intégrée à l'en-tête sur grand écran.
+
+### Modifié
+- **En-tête allégé** : marque, pastille d'état (ouvre le diagnostic), thème, mode hors-ligne. Le bandeau défilant
+  technique et les boutons redondants (actualiser, favoris, diagnostic) sont retirés.
+- **Barre d'état du flux compacte** : une ligne (« En direct · N articles », heure de mise à jour, périmètre) ;
+  latence, HTTP, requête GDELT et auto-actualisation déplacés dans le menu « ⋯ ».
+- **Cartes épurées** : une seule date relative (date exacte au survol), badge « Nouveau » (< 1 h),
+  suppression de l'extrait générique GDELT, des identifiants et du badge « GDELT DIRECT ».
+- **Vue détail « article d'abord »** : bouton principal « Lire l'article sur {domaine} » ; provenance
+  (Agence vérifiée / Presse / Rediffusion tierce / Démo), empreinte SHA-256 et stockage regroupés en bas,
+  télémétrie et payload JSON repliés. Les titres de presse ne sont plus marqués « provenance non confirmée ».
+- **Favoris** : mêmes cartes que le flux, onglets Favoris / Archives / Cache 24 h, puces de sources dynamiques.
+- Zoom navigateur de nouveau autorisé (`user-scalable=no` retiré) ; focus clavier visible ; animations
+  réduites si `prefers-reduced-motion`.
+
 ## V3 — 14 décembre 2026 : « le flux récupère enfin des dépêches »
 
 ### Corrigé

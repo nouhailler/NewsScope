@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Dispatch } from '../types';
-import { FreshnessBanner } from './FreshnessBanner';
 import { calculateSha256 } from '../services/gdeltNormalizer';
+import { getSourceInfo, hasEditorialExcerpt } from '../utils/sourceStyle';
+import { formatLocalDateTime, formatRelativeShort, parseTimestamp } from '../utils/timeFormat';
 
 interface DetailViewProps {
   dispatch: Dispatch | null | undefined;
@@ -15,6 +16,36 @@ interface DetailViewProps {
   onOpenJsonInspector: () => void;
   onGoToFavorites: () => void;
 }
+
+const PROVENANCE_CHIP: Record<string, { label: string; icon: string; cls: string; help: string }> = {
+  agency: {
+    label: 'Agence vérifiée',
+    icon: 'verified',
+    cls: 'bg-success/12 text-success border-success/30',
+    help: 'Publiée sur le domaine officiel de l’agence.',
+  },
+  press: {
+    label: 'Presse',
+    icon: 'newspaper',
+    cls: 'bg-surface-container-high text-on-surface-variant border-surface-container-highest',
+    help: 'Article d’un titre de presse reconnu, indexé par GDELT.',
+  },
+  'third-party': {
+    label: 'Rediffusion tierce',
+    icon: 'swap_horiz',
+    cls: 'bg-warning/12 text-warning border-warning/30',
+    help: 'Domaine tiers : l’origine du contenu n’est pas vérifiée.',
+  },
+  demo: {
+    label: 'Démo',
+    icon: 'science',
+    cls: 'bg-warning/12 text-warning border-warning/30',
+    help: 'Donnée fictive de démonstration.',
+  },
+};
+
+const actionButton =
+  'w-10 h-10 flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors';
 
 export const DetailView: React.FC<DetailViewProps> = ({
   dispatch,
@@ -32,50 +63,47 @@ export const DetailView: React.FC<DetailViewProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [hashStatus, setHashStatus] = useState<'idle' | 'verified' | 'mismatch'>('idle');
   const [cacheFeedback, setCacheFeedback] = useState<string | null>(null);
+  const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
     setHashStatus('idle');
     setCacheFeedback(null);
+    setImageFailed(false);
   }, [dispatch?.id]);
 
   if (!dispatch) {
     return (
-      <div className="flex flex-col w-full max-w-3xl mx-auto px-4 py-16 text-center items-center justify-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-[#171f33] border border-[#222a3d] flex items-center justify-center text-[#87929a]">
-          <span className="material-symbols-outlined text-4xl">feed</span>
-        </div>
-        <div className="space-y-1">
-          <h2 className="font-['Newsreader'] text-xl font-semibold text-[#dae2fd]">
-            Aucune dépêche sélectionnée
-          </h2>
-          <p className="font-['Source_Serif_4'] text-xs sm:text-sm text-[#bdc8d1] max-w-md mx-auto">
-            Aucun article réel ou mis en cache n'est actuellement disponible pour afficher les détails.
-            Vérifiez l'état de votre connexion ou basculez en mode Démonstration si vous souhaitez explorer l'interface avec des données synthétiques.
-          </p>
-        </div>
+      <div className="flex flex-col w-full max-w-3xl mx-auto px-4 py-16 text-center items-center gap-4">
+        <span className="w-14 h-14 rounded-full bg-surface-container-high flex items-center justify-center text-on-surface-variant">
+          <span aria-hidden="true" className="material-symbols-outlined text-[28px]">
+            feed
+          </span>
+        </span>
+        <h2 className="font-display text-xl font-semibold text-on-surface">Aucune dépêche sélectionnée</h2>
+        <p className="font-serif text-sm text-on-surface-variant max-w-md">
+          Aucun article réel ou mis en cache n’est disponible. Vérifiez votre connexion ou passez en mode démo pour
+          explorer l’interface.
+        </p>
         <button
+          type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#38bdf8] text-[#004965] font-['Geist'] text-xs font-bold uppercase tracking-wider hover:bg-[#8ed5ff] transition-colors shadow-sm"
+          className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-primary-container text-on-primary-container font-sans text-sm font-semibold hover:opacity-90"
         >
-          <span className="material-symbols-outlined text-[16px]">arrow_back</span>
-          <span>Retour au flux</span>
+          <span aria-hidden="true" className="material-symbols-outlined text-[18px]">
+            arrow_back
+          </span>
+          Retour au flux
         </button>
       </div>
     );
   }
 
-  const verifiedDomain =
-    dispatch.sourceDomain ||
-    dispatch.thirdPartySource ||
-    (dispatch.agency === 'reuters'
-      ? 'reuters.com'
-      : dispatch.agency === 'bloomberg'
-      ? 'bloomberg.com'
-      : dispatch.agency === 'afp'
-      ? 'afp.com'
-      : 'domaine-inconnu');
-
+  const source = getSourceInfo(dispatch);
+  const chip = PROVENANCE_CHIP[source.kind] ?? PROVENANCE_CHIP.press;
+  const date = parseTimestamp(dispatch.timestamp);
+  const verifiedDomain = source.domain || 'domaine inconnu';
   const safeOutboundUrl = dispatch.cleanedUrl || dispatch.canonicalUrl;
+  const excerpt = dispatch.quote || dispatch.excerpt;
 
   const rawPayload = {
     id: dispatch.id,
@@ -109,10 +137,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   const handleShare = async () => {
     if (navigator.share) {
       try {
-        await navigator.share({
-          title: `NewsScope Wire • ${dispatch.title}`,
-          url: safeOutboundUrl,
-        });
+        await navigator.share({ title: dispatch.title, url: safeOutboundUrl });
       } catch {
         // Annulation utilisateur
       }
@@ -139,7 +164,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
       setCacheFeedback('Dépêche retirée des archives pérennes.');
     } else {
       await onArchive?.(dispatch);
-      setCacheFeedback('Dépêche archivée durablement dans IndexedDB.');
+      setCacheFeedback('Dépêche archivée durablement sur cet appareil.');
     }
   };
 
@@ -147,467 +172,334 @@ export const DetailView: React.FC<DetailViewProps> = ({
     if (!onRemoveFromCache || dispatch.isMock) return;
     const removed = await onRemoveFromCache(dispatch.id);
     setCacheFeedback(
-      removed
-        ? 'Entrée supprimée du cache temporaire (dispatches).'
-        : 'Impossible de supprimer cette entrée du cache.'
+      removed ? 'Entrée supprimée du cache temporaire (dispatches).' : 'Impossible de supprimer cette entrée du cache.'
     );
   };
 
   return (
-    <div className="flex flex-col w-full max-w-3xl mx-auto px-3 sm:px-4 space-y-4 pb-28 pt-2">
-      {/* 1. Micro-Navigation Bar & Quick Actions */}
-      <div className="flex flex-col gap-2 pt-1">
-        <div className="flex items-center justify-between">
+    <div className="flex flex-col w-full max-w-3xl mx-auto px-4 sm:px-6 gap-6 pb-28 pt-1">
+      {/* Barre d'actions */}
+      <div className="flex items-center justify-between -mx-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1 h-10 px-2 rounded-lg font-sans text-sm font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+        >
+          <span aria-hidden="true" className="material-symbols-outlined text-[20px]">
+            arrow_back
+          </span>
+          Retour au flux
+        </button>
+        <div className="flex items-center gap-0.5">
           <button
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 py-1 text-[#38bdf8] hover:text-[#8ed5ff] transition-colors group cursor-pointer"
+            type="button"
+            onClick={onToggleFavorite}
+            aria-label={isFavorite ? 'Retirer des favoris' : 'Mettre en favoris'}
+            aria-pressed={isFavorite}
+            title={isFavorite ? 'Retirer des favoris' : 'Enregistrer dans les favoris'}
+            className={isFavorite ? `${actionButton} !text-secondary-container` : actionButton}
           >
-            <span className="material-symbols-outlined text-[18px] group-hover:-translate-x-0.5 transition-transform">
-              arrow_back
-            </span>
-            <span className="font-['Geist'] text-xs font-semibold tracking-wider uppercase">
-              Retour au flux
+            <span
+              aria-hidden="true"
+              className="material-symbols-outlined text-[22px]"
+              style={{ fontVariationSettings: isFavorite ? "'FILL' 1" : "'FILL' 0" }}
+            >
+              bookmark
             </span>
           </button>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={onToggleFavorite}
-              aria-label="Mettre en favoris"
-              className={`w-9 h-9 flex items-center justify-center rounded bg-[#171f33] hover:bg-[#222a3d] transition-all ${
-                isFavorite
-                  ? 'text-[#ffb690] bg-[#ec6a06]/20'
-                  : 'text-[#bdc8d1] hover:text-[#ffb690]'
-              }`}
-              title={isFavorite ? 'Retirer des favoris' : 'Enregistrer dans les favoris'}
-            >
-              <span
-                className="material-symbols-outlined text-[19px]"
-                style={{ fontVariationSettings: isFavorite ? "'FILL' 1" : "'FILL' 0" }}
-              >
-                bookmark
-              </span>
-            </button>
-
-            <button
-              onClick={handleShare}
-              aria-label="Partager la dépêche"
-              className="w-9 h-9 flex items-center justify-center rounded bg-[#171f33] hover:bg-[#222a3d] text-[#bdc8d1] hover:text-[#8ed5ff] transition-all"
-              title="Partager l'URL assainie"
-            >
-              <span className="material-symbols-outlined text-[19px]">
-                {copiedLink ? 'done' : 'share'}
-              </span>
-            </button>
-
-            <button
-              onClick={onOpenJsonInspector}
-              aria-label="Ouvrir l'inspecteur JSON"
-              className="h-9 px-2.5 flex items-center gap-1.5 rounded bg-[#222a3d] text-[#38bdf8] hover:bg-[#2d3449] transition-all shadow-sm"
-              title="Ouvrir l'inspecteur JSON brut"
-            >
-              <span className="font-mono text-xs font-bold">{'{ }'}</span>
-              <span className="font-['Geist'] text-xs uppercase font-semibold tracking-wider">
-                JSON
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* Status Banner */}
-        <div className="flex items-center justify-between px-3 py-1.5 rounded bg-[#060e20] text-[#bdc8d1] border border-[#222a3d] shadow-inner text-[11px] font-mono">
-          <div className="flex items-center gap-2 truncate">
-            <span
-              className={`inline-flex rounded-full h-2 w-2 shrink-0 ${
-                dispatch.isMock ? 'bg-amber-400' : 'bg-[#38bdf8]'
-              }`}
-            />
-            <span
-              className={`font-semibold tracking-wide uppercase truncate ${
-                dispatch.isMock ? 'text-amber-300' : 'text-[#38bdf8]'
-              }`}
-            >
-              {dispatch.isMock
-                ? `DÉMO SYNTHÉTIQUE • #${dispatch.gkgId}`
-                : `GDELT DOC 2.0 • ${dispatch.provenance.toUpperCase()} • #${dispatch.gkgId}`}
+          <button
+            type="button"
+            onClick={handleShare}
+            aria-label="Partager la dépêche"
+            title={copiedLink ? 'Lien copié' : 'Partager le lien assaini'}
+            className={actionButton}
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[21px]">
+              {copiedLink ? 'done' : 'share'}
             </span>
-          </div>
-          <span className="shrink-0 ml-2">SOURCE : {verifiedDomain}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenJsonInspector}
+            aria-label="Ouvrir l'inspecteur JSON"
+            title="Inspecteur JSON"
+            className={actionButton}
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[21px]">
+              data_object
+            </span>
+          </button>
         </div>
       </div>
 
-      {/* 2. Favorite Confirmation Toast */}
+      {/* Article */}
+      <article className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 font-sans text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-on-surface">
+            <span aria-hidden="true" className={`w-2 h-2 rounded-full ${source.dotClass}`} />
+            {source.label}
+          </span>
+          <span
+            title={chip.help}
+            className={`inline-flex items-center gap-1 h-6 px-2 rounded-full border font-medium ${chip.cls}`}
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[14px]">
+              {chip.icon}
+            </span>
+            {chip.label}
+          </span>
+        </div>
+
+        <h1 className="font-display text-3xl sm:text-4xl font-semibold leading-[1.15] tracking-tight text-on-surface text-balance">
+          {dispatch.title}
+        </h1>
+
+        <p className="font-sans text-sm text-on-surface-variant">
+          {dispatch.isMock ? (
+            'Dépêche de démonstration'
+          ) : date ? (
+            <>
+              <time dateTime={date.toISOString()}>{formatLocalDateTime(date)}</time>
+              <span aria-hidden="true"> · </span>
+              {formatRelativeShort(date)}
+              <span aria-hidden="true"> · </span>
+              <span className="font-mono text-xs">{dispatch.utcTime}</span>
+            </>
+          ) : (
+            dispatch.utcTime
+          )}
+        </p>
+
+        {dispatch.isThirdPartyMention && (
+          <p className="flex gap-2 p-3 rounded-xl bg-warning/10 border border-warning/30 font-sans text-sm text-on-surface">
+            <span aria-hidden="true" className="material-symbols-outlined text-warning text-[20px] shrink-0">
+              info
+            </span>
+            {dispatch.thirdPartyWarning ||
+              'Rediffusion par un site tiers : vérifiez l’origine du contenu avant de le citer.'}
+          </p>
+        )}
+
+        {dispatch.mediaImage && !imageFailed && (
+          <figure className="flex flex-col gap-1.5 -mx-4 sm:mx-0">
+            <img
+              src={dispatch.mediaImage}
+              alt={dispatch.mediaCaption || ''}
+              referrerPolicy="no-referrer"
+              onError={() => setImageFailed(true)}
+              className="w-full aspect-[16/9] object-cover sm:rounded-xl bg-surface-container-high"
+            />
+            <figcaption className="px-4 sm:px-0 font-sans text-xs text-outline">
+              {dispatch.mediaCaption ? `${dispatch.mediaCaption} · ` : ''}
+              Crédit : {dispatch.mediaCredit || verifiedDomain}
+            </figcaption>
+          </figure>
+        )}
+
+        {hasEditorialExcerpt(excerpt) && (
+          <p className="font-serif text-lg leading-relaxed text-on-surface">{excerpt}</p>
+        )}
+
+        {dispatch.marketMetric && (
+          <p className="inline-flex self-start items-center gap-3 px-3 h-9 rounded-lg bg-surface-container-low border border-surface-container-high font-mono text-sm text-on-surface-variant">
+            {dispatch.marketMetric.label} : <strong className="text-on-surface">{dispatch.marketMetric.value}</strong>
+            <span className={dispatch.marketMetric.isPositive ? 'text-success' : 'text-danger'}>
+              {dispatch.marketMetric.change}
+            </span>
+          </p>
+        )}
+
+        {/* Appel à l'action principal */}
+        <div className="flex flex-col gap-2 pt-1">
+          <a
+            href={safeOutboundUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 h-12 px-5 rounded-xl bg-primary-container text-on-primary-container font-sans text-sm font-semibold hover:opacity-90 transition-opacity"
+          >
+            Lire l’article sur {verifiedDomain}
+            <span aria-hidden="true" className="material-symbols-outlined text-[18px]">
+              open_in_new
+            </span>
+          </a>
+          <p className="font-sans text-xs text-outline text-center">
+            Lien assaini
+            {dispatch.removedTrackersCount > 0
+              ? ` : ${dispatch.removedTrackersCount} traceur(s) retiré(s)`
+              : ', sans traceur'}{' '}
+            · NewsScope n’affiche que les métadonnées publiques (directive UE 2019/790).
+          </p>
+        </div>
+      </article>
+
       {isFavorite && (
         <aside
           aria-live="polite"
-          className="flex items-center justify-between p-3 rounded-xl bg-[#222a3d] shadow-lg border border-[#38bdf8]/30"
+          className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-low border border-surface-container-high font-sans text-sm"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#38bdf8]/20 text-[#38bdf8] flex items-center justify-center shrink-0">
-              <span
-                className="material-symbols-outlined text-[19px]"
-                style={{ fontVariationSettings: "'FILL' 1" }}
-              >
-                bookmark_added
-              </span>
-            </div>
-            <div className="flex flex-col min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-['Geist'] text-xs font-bold text-[#dae2fd] tracking-wide">
-                  {dispatch.isMock
-                    ? 'Favori de démonstration (isolé)'
-                    : 'Dépêche archivée dans les Favoris Locaux'}
-                </span>
-                <span className="px-1.5 py-0.2 rounded-full bg-[#38bdf8]/20 text-[#38bdf8] font-mono text-[10px] font-bold uppercase">
-                  {dispatch.isMock ? 'DÉMO ISOLÉ' : 'INDEXEDDB'}
-                </span>
-              </div>
-              <p className="font-mono text-[11px] text-[#bdc8d1] truncate">
-                {dispatch.isMock
-                  ? 'Conservé uniquement dans le registre demo_favorites'
-                  : 'Disponible hors-ligne dans le store archives (NewsScope_v1)'}
-              </p>
-            </div>
-          </div>
+          <span className="flex items-center gap-2 min-w-0 text-on-surface">
+            <span
+              aria-hidden="true"
+              className="material-symbols-outlined text-secondary-container text-[20px]"
+              style={{ fontVariationSettings: "'FILL' 1" }}
+            >
+              bookmark_added
+            </span>
+            <span className="truncate">
+              {dispatch.isMock ? 'Favori de démonstration (isolé)' : 'Enregistrée dans vos favoris, lisible hors-ligne'}
+            </span>
+          </span>
           <button
+            type="button"
             onClick={onGoToFavorites}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#38bdf8] text-[#004965] font-['Geist'] text-xs font-bold uppercase tracking-wider shadow-sm hover:bg-[#8ed5ff] transition-colors shrink-0 ml-2"
+            className="shrink-0 h-8 px-3 rounded-lg text-primary font-semibold hover:bg-surface-container-high transition-colors"
           >
-            <span>Voir</span>
-            <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+            Voir
           </button>
         </aside>
       )}
 
-      {/* 3. Source Identity & Provenance Details Strip */}
-      <section className="p-3.5 sm:p-4 rounded-xl bg-[#131b2e] shadow-md space-y-2.5 border border-[#222a3d]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span
-              className={`px-2 py-0.5 rounded font-['Geist'] text-xs font-bold tracking-wider uppercase ${dispatch.agencyClass}`}
-            >
-              {dispatch.agencyLabel}
-            </span>
-
-            {dispatch.isCanonical ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-400/15 text-emerald-300 border border-emerald-400/30 font-['Geist'] text-[11px] font-semibold uppercase tracking-wider">
-                <span className="material-symbols-outlined text-[13px]">verified</span>
-                Domaine d'agence vérifié
-              </span>
-            ) : dispatch.isThirdPartyMention ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30 font-['Geist'] text-[11px] font-semibold uppercase tracking-wider">
-                <span className="material-symbols-outlined text-[13px]">swap_horiz</span>
-                Mention tierce / Rediffusion
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-400/15 text-slate-300 border border-slate-400/30 font-['Geist'] text-[11px] font-semibold uppercase tracking-wider">
-                <span className="material-symbols-outlined text-[13px]">help_outline</span>
-                Provenance non confirmée
-              </span>
-            )}
-          </div>
-
-          <div className="font-mono text-xs text-[#bdc8d1] flex items-center gap-1">
-            <span className="material-symbols-outlined text-[14px]">history</span>
-            <span>{dispatch.utcTime}</span>
-          </div>
-        </div>
-
-        <FreshnessBanner
-          timestamp={dispatch.timestamp}
-          isMock={dispatch.isMock}
-          size="detailed"
-        />
-
-        {/* Cryptographic Hash Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded bg-[#060e20] font-mono text-[11px] text-[#bdc8d1] border border-[#222a3d]">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="material-symbols-outlined text-[14px] text-[#8ed5ff]">
+      {/* Provenance et intégrité */}
+      <section
+        aria-labelledby="provenance-title"
+        className="flex flex-col gap-3 p-4 rounded-xl bg-surface-container-low border border-surface-container-high font-sans text-sm"
+      >
+        <h2 id="provenance-title" className="text-xs font-semibold uppercase tracking-[0.12em] text-on-surface-variant">
+          Provenance et intégrité
+        </h2>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+          <dt className="text-on-surface-variant">Domaine</dt>
+          <dd className="text-on-surface font-medium truncate">{verifiedDomain}</dd>
+          <dt className="text-on-surface-variant">Statut</dt>
+          <dd className="text-on-surface">{chip.help}</dd>
+          <dt className="text-on-surface-variant">Langue</dt>
+          <dd className="text-on-surface">{dispatch.language ? dispatch.language.toUpperCase() : 'Non spécifiée'}</dd>
+          <dt className="text-on-surface-variant">Empreinte</dt>
+          <dd className="font-mono text-xs text-on-surface truncate self-center" title={dispatch.sha256}>
+            {dispatch.sha256}
+          </dd>
+        </dl>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleVerifyHash}
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-surface-container-high text-on-surface hover:bg-surface-container-high transition-colors"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[17px]">
               fingerprint
             </span>
-            <span className="truncate text-[#dae2fd]">SHA-256 : {dispatch.sha256}</span>
-          </div>
-          <button
-            onClick={handleVerifyHash}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#171f33] hover:bg-[#222a3d] text-[#38bdf8] font-semibold border border-[#222a3d]"
-          >
-            <span className="material-symbols-outlined text-[13px]">verified_user</span>
-            <span>Vérifier SHA-256</span>
+            Vérifier SHA-256
           </button>
-        </div>
-
-        {hashStatus !== 'idle' && (
-          <div
-            className={`px-3 py-2 rounded font-mono text-[11px] border ${
-              hashStatus === 'verified'
-                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30'
-                : 'bg-amber-500/15 text-amber-200 border-amber-400/30'
-            }`}
-          >
-            {hashStatus === 'verified'
-              ? 'Empreinte SHA-256 vérifiée (FIPS 180-4 exact sur URL canonique + titre).'
-              : dispatch.isMock
-              ? 'Donnée de démonstration : empreinte synthétique abrégée non vérifiable contre GDELT.'
-              : 'Divergence détectée entre l’empreinte stockée et le recalcul local.'}
-          </div>
-        )}
-      </section>
-
-      {/* 4. Article Headline & Editorial Excerpt */}
-      <article className="p-3.5 sm:p-4 rounded-xl bg-[#131b2e] shadow-md space-y-3.5 border border-[#222a3d]">
-        <div className="space-y-1">
-          <p className="font-['Geist'] text-xs font-bold text-[#ffdbca] tracking-widest uppercase">
-            {dispatch.kicker || 'Dépêche Factuelle'}
-          </p>
-          <h1 className="font-['Newsreader'] text-xl sm:text-2xl text-[#dae2fd] tracking-tight leading-snug font-semibold">
-            {dispatch.title}
-          </h1>
-        </div>
-
-        <div className="p-3.5 rounded bg-[#171f33] space-y-2 border border-[#222a3d]">
-          <div className="flex items-center justify-between text-[#bdc8d1] font-mono text-xs pb-1 border-b border-[#222a3d]/60">
-            <span className="font-semibold text-[#8ed5ff]">
-              {dispatch.bureauDesk || 'DESK SOURCE'}
-            </span>
-            <span>
-              VOL. EXTRAIT :{' '}
-              {dispatch.wordCount !== undefined
-                ? `~${dispatch.wordCount} MOTS`
-                : 'NON FOURNI PAR ARTLIST'}
-            </span>
-          </div>
-          <blockquote className="font-['Source_Serif_4'] text-sm sm:text-base italic text-[#dae2fd] leading-relaxed pl-2 border-l-2 border-[#38bdf8]">
-            {dispatch.quote || dispatch.excerpt}
-          </blockquote>
-        </div>
-
-        {dispatch.mediaImage && (
-          <figure className="space-y-1.5">
-            <div className="relative w-full aspect-[16/9] rounded-lg overflow-hidden bg-[#2d3449] shadow-sm border border-[#222a3d]">
-              <img
-                src={dispatch.mediaImage}
-                alt={dispatch.mediaCaption || dispatch.title}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-[#060e20]/80 backdrop-blur-md font-mono text-[10px] text-[#8ed5ff] uppercase font-bold tracking-wider flex items-center gap-1">
-                <span className="material-symbols-outlined text-[13px]">photo_camera</span>
-                <span>{dispatch.mediaRawRes || 'Image sociale GDELT'}</span>
-              </div>
-            </div>
-            <figcaption className="flex items-center justify-between text-[#bdc8d1] font-['Geist'] text-[11px] px-1">
-              <span>{dispatch.mediaCaption || 'Illustration associée'}</span>
-              <span className="font-mono">
-                Crédit :{' '}
-                {dispatch.mediaCredit ||
-                  (dispatch.agency !== 'other' ? dispatch.agencyLabel : verifiedDomain)}
-              </span>
-            </figcaption>
-          </figure>
-        )}
-      </article>
-
-      {/* 5. Legal Compliance & Outbound Link */}
-      <section className="p-3.5 sm:p-4 rounded-xl bg-[#131b2e] shadow-md space-y-3.5 border border-[#222a3d]">
-        <div className="flex items-start gap-2.5">
-          <div className="w-8 h-8 rounded flex shrink-0 items-center justify-center bg-[#171f33] text-[#38bdf8]">
-            <span className="material-symbols-outlined text-[20px]">shield</span>
-          </div>
-          <div className="space-y-0.5">
-            <h2 className="font-['Geist'] text-xs sm:text-sm font-bold text-[#dae2fd] uppercase tracking-wide">
-              Conformité Légale & Droits Voisins
-            </h2>
-            <p className="font-mono text-[11px] text-[#8ed5ff] font-semibold">
-              DIRECTIVE EUROPÉENNE 2019/790 SUR LE DROIT D'AUTEUR
-            </p>
-          </div>
-        </div>
-
-        <p className="font-['Source_Serif_4'] text-xs sm:text-[13px] text-[#bdc8d1] leading-relaxed">
-          NewsScope n'opère aucun contournement de paywall ni scraping de contenu complet. Seules les
-          métadonnées publiques indexées par GDELT sont affichées avec lien assaini vers la source.
-        </p>
-
-        <div className="p-2.5 rounded bg-[#060e20] space-y-1 border border-[#222a3d]">
-          <div className="flex items-center gap-1.5 font-['Geist'] text-xs text-[#38bdf8] font-semibold">
-            <span className="material-symbols-outlined text-[15px]">cleaning_services</span>
-            <span>
-              Nettoyeur de traceurs d'URL • {dispatch.removedTrackersCount} paramètre(s) supprimé(s)
-            </span>
-          </div>
-          <p className="font-mono text-[11px] text-[#bdc8d1] truncate">{safeOutboundUrl}</p>
-        </div>
-
-        <a
-          href={safeOutboundUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex flex-col items-center justify-center w-full py-3 px-4 rounded bg-[#38bdf8] text-[#004965] hover:bg-[#8ed5ff] transition-all font-['Geist'] text-xs sm:text-sm font-bold shadow-md active:scale-[0.99]"
-        >
-          <div className="flex items-center gap-2">
-            <span>
-              Consulter l'article complet sur{' '}
-              {dispatch.agency === 'reuters'
-                ? 'Reuters.com'
-                : dispatch.agency === 'bloomberg'
-                ? 'Bloomberg.com'
-                : dispatch.agency === 'afp'
-                ? 'AFP.com'
-                : verifiedDomain}
-            </span>
-            <span className="material-symbols-outlined text-[18px]">open_in_new</span>
-          </div>
-          <span className="font-['Geist'] text-[11px] font-medium opacity-85 mt-0.5">
-            Lien assaini anti-traceurs • Onglet sécurisé
-          </span>
-        </a>
-      </section>
-
-      {/* 6. GDELT Telemetry & Enrichment Metadata */}
-      <section className="p-3.5 sm:p-4 rounded-xl bg-[#131b2e] shadow-md space-y-3.5 border border-[#222a3d]">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[#8ed5ff] text-[20px]">
-              query_stats
-            </span>
-            <h2 className="font-['Geist'] text-xs sm:text-sm font-bold text-[#dae2fd] uppercase tracking-wide">
-              Télémétrie GDELT DOC 2.0
-            </h2>
-          </div>
-          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#222a3d] text-[#bdc8d1] font-semibold">
-            {dispatch.isMock ? 'DÉMO SYNTHÉTIQUE' : 'DOC2-PUBLIC'}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 font-mono">
-          <div className="p-2.5 rounded bg-[#171f33] space-y-1 border border-[#222a3d]">
-            <span className="text-[10px] text-[#bdc8d1] uppercase block">Global Event ID</span>
-            <span className="text-xs sm:text-sm font-semibold text-[#dae2fd] truncate block">
-              #{dispatch.gkgId}
-            </span>
-          </div>
-
-          <div className="p-2.5 rounded bg-[#171f33] space-y-1 border border-[#222a3d]">
-            <span className="text-[10px] text-[#bdc8d1] uppercase block">Domaine Réel</span>
-            <span className="text-xs sm:text-sm font-semibold text-[#8ed5ff] truncate block">
-              {verifiedDomain}
-            </span>
-            <span className="text-[10px] text-[#38bdf8] block truncate">
-              {dispatch.confidenceScore !== undefined
-                ? `Score : ${dispatch.confidenceScore}%`
-                : 'Non fourni par GDELT artlist'}
-            </span>
-          </div>
-
-          <div className="p-2.5 rounded bg-[#171f33] space-y-1 border border-[#222a3d]">
-            <span className="text-[10px] text-[#bdc8d1] uppercase block">Langue Détectée</span>
-            <span className="text-xs sm:text-sm font-semibold text-[#dae2fd]">
-              {dispatch.language ? dispatch.language.toUpperCase() : 'Non spécifié'}
-            </span>
-          </div>
-
-          <div className="p-2.5 rounded bg-[#171f33] space-y-1 border border-[#222a3d]">
-            <span className="text-[10px] text-[#bdc8d1] uppercase block">Indice Sentiment</span>
-            <span className="text-xs sm:text-sm font-semibold text-[#ffdbca]">
-              {dispatch.sentimentScore !== undefined
-                ? dispatch.sentimentScore > 0
-                  ? `+${dispatch.sentimentScore}`
-                  : String(dispatch.sentimentScore)
-                : 'Non mesuré'}
-            </span>
-          </div>
-        </div>
-
-        <div className="space-y-1.5 pt-1">
-          <div className="flex items-center justify-between">
-            <span className="font-['Geist'] text-[10px] text-[#bdc8d1] font-bold uppercase tracking-wider">
-              Payload brut normalisé
-            </span>
-            <button
-              onClick={handleCopyPayload}
-              className="font-mono text-[11px] text-[#8ed5ff] hover:text-[#38bdf8] transition-colors flex items-center gap-1"
+          {hashStatus !== 'idle' && (
+            <p
+              role="status"
+              className={`text-xs ${hashStatus === 'verified' ? 'text-success' : 'text-warning'}`}
             >
-              <span className="material-symbols-outlined text-[13px]">
-                {copiedPayload ? 'done' : 'content_copy'}
-              </span>
-              <span>{copiedPayload ? 'Copié !' : 'Copier payload'}</span>
-            </button>
-          </div>
-          <pre className="p-2.5 rounded bg-[#060e20] font-mono text-[11px] text-[#bdc8d1] overflow-x-auto leading-relaxed max-h-32 border border-[#222a3d] select-all">
-            {JSON.stringify(rawPayload, null, 2)}
-          </pre>
-        </div>
-      </section>
-
-      {/* 7. Real IndexedDB Persistence & Archive Controls */}
-      <section className="p-3.5 sm:p-4 rounded-xl bg-[#131b2e] shadow-md flex flex-col gap-3 border border-[#222a3d]">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  dispatch.isMock
-                    ? 'bg-amber-400'
-                    : isArchived
-                    ? 'bg-emerald-400'
-                    : 'bg-[#38bdf8]'
-                }`}
-              />
-              <span className="font-['Geist'] text-xs uppercase font-bold text-[#dae2fd]">
-                Registre Local (IndexedDB NewsScope_v1)
-              </span>
-              <span className="font-mono text-[10px] font-bold uppercase text-[#8ed5ff]">
-                {dispatch.isMock
-                  ? 'MODE DÉMO (NON ARCHIVÉ)'
-                  : isArchived
-                  ? 'ARCHIVÉ DURABLEMENT'
-                  : `PROVENANCE : ${dispatch.provenance.toUpperCase()}`}
-              </span>
-            </div>
-            <p className="font-mono text-[11px] text-[#bdc8d1] truncate">
-              Clé : {dispatch.id}
+              {hashStatus === 'verified'
+                ? 'Empreinte SHA-256 vérifiée (FIPS 180-4 exact sur URL canonique + titre).'
+                : dispatch.isMock
+                ? 'Donnée de démonstration : empreinte synthétique abrégée non vérifiable contre GDELT.'
+                : 'Divergence détectée entre l’empreinte stockée et le recalcul local.'}
             </p>
-          </div>
+          )}
+        </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={handleArchiveToggle}
-              disabled={dispatch.isMock}
-              className={`px-3 py-1.5 rounded bg-[#171f33] hover:bg-[#222a3d] font-['Geist'] text-xs font-semibold transition-all border border-[#222a3d] disabled:opacity-40 flex items-center gap-1.5 ${
-                isArchived ? 'text-emerald-300' : 'text-[#8ed5ff]'
-              }`}
-              title={
-                dispatch.isMock
-                  ? 'Archivage indisponible pour les données de démonstration'
-                  : isArchived
-                  ? 'Retirer des archives pérennes'
-                  : 'Conserver durablement en archive (hors expiration 24h)'
-              }
+        <details className="group border-t border-surface-container-high pt-3">
+          <summary className="flex items-center justify-between cursor-pointer text-on-surface-variant hover:text-on-surface">
+            <span>Télémétrie GDELT et données brutes</span>
+            <span
+              aria-hidden="true"
+              className="material-symbols-outlined text-[20px] transition-transform group-open:rotate-180"
             >
-              <span className="material-symbols-outlined text-[16px]">
-                {isArchived ? 'inventory_2' : 'archive'}
-              </span>
-              <span>{isArchived ? 'Archivé ✓' : 'Archiver'}</span>
-            </button>
-
-            {!dispatch.isMock && (
+              expand_more
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 pt-3">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+              <dt className="text-on-surface-variant">Identifiant</dt>
+              <dd className="font-mono text-on-surface truncate">#{dispatch.gkgId}</dd>
+              <dt className="text-on-surface-variant">Provenance</dt>
+              <dd className="font-mono text-on-surface">{dispatch.provenance}</dd>
+              <dt className="text-on-surface-variant">Rubrique</dt>
+              <dd className="text-on-surface">{dispatch.bureauDesk || dispatch.category}</dd>
+              <dt className="text-on-surface-variant">Sentiment</dt>
+              <dd className="text-on-surface">
+                {dispatch.sentimentScore !== undefined
+                  ? dispatch.sentimentScore > 0
+                    ? `+${dispatch.sentimentScore}`
+                    : String(dispatch.sentimentScore)
+                  : 'Non mesuré'}
+              </dd>
+              <dt className="text-on-surface-variant">URL</dt>
+              <dd className="font-mono text-on-surface break-all">{safeOutboundUrl}</dd>
+            </dl>
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-on-surface-variant">Payload normalisé</span>
               <button
-                onClick={handleRemoveCacheClick}
-                className="px-2.5 py-1.5 rounded bg-[#171f33] hover:bg-rose-950/40 text-[#bdc8d1] hover:text-[#ffb4ab] font-['Geist'] text-xs font-semibold transition-all border border-[#222a3d] flex items-center gap-1"
-                title="Retirer cette entrée du cache temporaire (dispatches)"
+                type="button"
+                onClick={handleCopyPayload}
+                className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
               >
-                <span className="material-symbols-outlined text-[16px]">delete_sweep</span>
-                <span>Retirer du cache</span>
+                <span aria-hidden="true" className="material-symbols-outlined text-[14px]">
+                  {copiedPayload ? 'done' : 'content_copy'}
+                </span>
+                {copiedPayload ? 'Copié !' : 'Copier payload'}
               </button>
-            )}
+            </div>
+            <pre className="p-3 rounded-lg bg-surface-container-lowest border border-surface-container-high font-mono text-[11px] text-on-surface-variant overflow-x-auto max-h-48 leading-relaxed">
+              {JSON.stringify(rawPayload, null, 2)}
+            </pre>
           </div>
-        </div>
-
-        {cacheFeedback && (
-          <div className="px-3 py-1.5 rounded bg-[#060e20] border border-[#222a3d] font-mono text-[11px] text-[#8ed5ff]">
-            {cacheFeedback}
-          </div>
-        )}
+        </details>
       </section>
+
+      {/* Stockage local */}
+      {!dispatch.isMock && (
+        <section
+          aria-label="Stockage sur cet appareil"
+          className="flex flex-col gap-3 p-4 rounded-xl bg-surface-container-low border border-surface-container-high font-sans text-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-medium text-on-surface">Sur cet appareil</p>
+              <p className="text-xs text-on-surface-variant">
+                {isArchived ? 'Archivée durablement' : `Conservée en ${dispatch.provenance === 'archive' ? 'archive' : 'cache 24 h'}`}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleArchiveToggle}
+                title={isArchived ? 'Retirer des archives pérennes' : 'Conserver sans expiration'}
+                className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-surface-container-high hover:bg-surface-container-high transition-colors ${
+                  isArchived ? 'text-success' : 'text-on-surface'
+                }`}
+              >
+                <span aria-hidden="true" className="material-symbols-outlined text-[17px]">
+                  {isArchived ? 'inventory_2' : 'archive'}
+                </span>
+                {isArchived ? 'Archivé ✓' : 'Archiver'}
+              </button>
+              <button
+                type="button"
+                onClick={handleRemoveCacheClick}
+                title="Retirer cette entrée du cache temporaire"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-surface-container-high text-on-surface-variant hover:text-danger hover:bg-danger/10 transition-colors"
+              >
+                <span aria-hidden="true" className="material-symbols-outlined text-[17px]">
+                  delete_sweep
+                </span>
+                Retirer du cache
+              </button>
+            </div>
+          </div>
+          {cacheFeedback && (
+            <p role="status" className="text-xs text-primary">
+              {cacheFeedback}
+            </p>
+          )}
+        </section>
+      )}
     </div>
   );
 };

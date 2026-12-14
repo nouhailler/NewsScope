@@ -1,6 +1,19 @@
 @import "tailwindcss";
 
+/* Variantes pilotées par <html data-theme="…"> (et non par prefers-color-scheme) */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+@custom-variant light (&:where([data-theme='light'], [data-theme='light'] *));
+
+/*
+ * Système de design NewsScope
+ * ---------------------------
+ * Les composants n'utilisent que des tokens (bg-surface, text-on-surface, text-primary, bg-warning/15…).
+ * Les valeurs ci-dessous définissent le thème sombre (« terminal ») ; le thème clair (« papier ») les
+ * surcharge via [data-theme='light'] sur <html>. Les utilitaires Tailwind référençant les variables CSS,
+ * le changement de thème est instantané et sans rechargement.
+ */
 @theme {
+  /* Surfaces (du plus enfoncé au plus élevé) */
   --color-surface: #0b1326;
   --color-surface-dim: #0b1326;
   --color-surface-bright: #31394d;
@@ -16,11 +29,20 @@
   --color-outline: #87929a;
   --color-outline-variant: #3e484f;
   --color-surface-tint: #7bd0ff;
+  --color-background: #0b1326;
+  --color-on-background: #dae2fd;
+  --color-surface-variant: #2d3449;
+
+  /* Accent principal (AFP / liens / actions) */
   --color-primary: #8ed5ff;
   --color-on-primary: #00354a;
   --color-primary-container: #38bdf8;
   --color-on-primary-container: #004965;
   --color-inverse-primary: #00668a;
+  --color-primary-fixed: #c4e7ff;
+  --color-primary-fixed-dim: #7bd0ff;
+
+  /* Accent secondaire (Reuters / favoris) */
   --color-secondary: #ffb690;
   --color-on-secondary: #552100;
   --color-secondary-container: #ec6a06;
@@ -29,20 +51,30 @@
   --color-secondary-fixed-dim: #ffb690;
   --color-on-secondary-fixed: #341100;
   --color-on-secondary-fixed-variant: #783200;
+
+  /* Accent tertiaire (Bloomberg) */
   --color-tertiary: #e1bfff;
   --color-on-tertiary: #490080;
   --color-tertiary-container: #ce9bff;
   --color-on-tertiary-container: #6400ac;
+
+  /* États sémantiques */
   --color-error: #ffb4ab;
   --color-on-error: #690005;
   --color-error-container: #93000a;
   --color-on-error-container: #ffdad6;
-  --color-primary-fixed: #c4e7ff;
-  --color-primary-fixed-dim: #7bd0ff;
-  --color-background: #0b1326;
-  --color-on-background: #dae2fd;
-  --color-surface-variant: #2d3449;
+  --color-success: #34d399;
+  --color-on-success: #022c22;
+  --color-warning: #fbbf24;
+  --color-on-warning: #451a03;
+  --color-danger: #fb7185;
+  --color-on-danger: #4c0519;
 
+  /* Typographie */
+  --font-display: "Newsreader", "Source Serif 4", Georgia, serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --font-headline-xl: "Newsreader", serif;
   --font-headline-lg: "Newsreader", serif;
   --font-headline-lg-mobile: "Newsreader", serif;
@@ -55,22 +87,114 @@
   --font-label-md: "Geist", sans-serif;
   --font-label-sm: "Geist", sans-serif;
   --font-mono-metric: "Geist", monospace;
+
+  --animate-shimmer: shimmer 1.6s ease-in-out infinite;
+  @keyframes shimmer {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+  }
+}
+
+/* Thème clair « papier » : mêmes rôles, valeurs adaptées (contrastes WCAG AA sur fond clair) */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-surface: #f4f2ed;
+  --color-surface-dim: #e9e6df;
+  --color-surface-bright: #d8d4ca;
+  --color-surface-container-lowest: #f9f8f5;
+  --color-surface-container-low: #ffffff;
+  --color-surface-container: #f1efe9;
+  --color-surface-container-high: #e4e1d9;
+  --color-surface-container-highest: #d8d4ca;
+  --color-on-surface: #1b1c1f;
+  --color-on-surface-variant: #4b5058;
+  --color-inverse-surface: #2b2f36;
+  --color-inverse-on-surface: #f4f2ed;
+  --color-outline: #6b7079;
+  --color-outline-variant: #c4bfb3;
+  --color-surface-tint: #0369a1;
+  --color-background: #f4f2ed;
+  --color-on-background: #1b1c1f;
+  --color-surface-variant: #e4e1d9;
+
+  --color-primary: #0369a1;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #0369a1;
+  --color-on-primary-container: #ffffff;
+  --color-inverse-primary: #7dd3fc;
+  --color-primary-fixed: #075985;
+  --color-primary-fixed-dim: #0369a1;
+
+  --color-secondary: #c2410c;
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #ea580c;
+  --color-on-secondary-container: #ffffff;
+  --color-secondary-fixed: #fff7ed;
+  --color-secondary-fixed-dim: #fdba74;
+  --color-on-secondary-fixed: #431407;
+  --color-on-secondary-fixed-variant: #9a3412;
+
+  --color-tertiary: #7e22ce;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #9333ea;
+  --color-on-tertiary-container: #ffffff;
+
+  --color-error: #b91c1c;
+  --color-on-error: #ffffff;
+  --color-error-container: #fee2e2;
+  --color-on-error-container: #7f1d1d;
+  --color-success: #047857;
+  --color-on-success: #ffffff;
+  --color-warning: #b45309;
+  --color-on-warning: #ffffff;
+  --color-danger: #be123c;
+  --color-on-danger: #ffffff;
 }
 
 @layer base {
+  :root {
+    color-scheme: dark;
+  }
   html, body {
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: #0b1326;
-    color: #dae2fd;
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
     font-family: var(--font-body-md);
+    -webkit-tap-highlight-color: transparent;
+  }
+  ::selection {
+    background-color: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+  }
+  /* Anneau de focus visible uniquement au clavier, cohérent sur tous les contrôles */
+  :focus-visible {
+    outline: 2px solid var(--color-primary-container);
+    outline-offset: 2px;
+    border-radius: 6px;
   }
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .pt-safe {
     padding-top: env(safe-area-inset-top, 0px);
+  }
+  summary {
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -91,17 +215,25 @@
   font-feature-settings: 'liga';
 }
 
+/* Masque la barre de défilement des rangées de puces horizontales tout en gardant le défilement */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0b1326;
+  background: var(--color-surface);
 }
 ::-webkit-scrollbar-thumb {
-  background: #222a3d;
+  background: var(--color-surface-container-high);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #31394d;
+  background: var(--color-surface-bright);
 }

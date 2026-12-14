@@ -63,11 +63,11 @@ test.describe('NewsScope Wire V2 — Parcours E2E Utilisateur', () => {
     await page.getByRole('button', { name: /Ouvrir l'inspecteur JSON/i }).click();
     await expect(page.getByText('Inspecteur Payload JSON Réel')).toBeVisible();
     await page.getByPlaceholder(/Filtrer clés ou valeurs/i).fill('provenance');
-    await expect(page.getByText('"live"')).toBeVisible();
+    await expect(page.getByText('"live"', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: /Fermer l'inspecteur/i }).first().click();
 
     // 4. Mode Démo isolé puis Offline (vérifier l'absence de fuite démo)
-    await page.getByRole('button', { name: /Flux/i }).click();
+    await page.getByRole('button', { name: 'Flux', exact: true }).click();
     await page.getByRole('button', { name: /Passer en Mode Démo/i }).click();
     await expect(page.getByText(/Mode Démonstration Actif/i)).toBeVisible();
 
@@ -99,12 +99,12 @@ test.describe('NewsScope Wire V2 — Parcours E2E Utilisateur', () => {
     ).toBeVisible();
     const initialCalls = proxyCalls;
 
-    await page.getByRole('button', { name: /Filtres/i }).click();
+    await page.getByRole('button', { name: 'Filtres', exact: true }).click();
     await page.getByPlaceholder(/ex: inflation, semi-conducteurs/i).fill('inflation');
     expect(proxyCalls).toBe(initialCalls);
 
     await page.getByPlaceholder(/Nom du préréglage/i).fill('Alerte Inflation');
     await page.getByRole('button', { name: /Enregistrer/i }).click();
-    await expect(page.getByText('Alerte Inflation')).toBeVisible();
+    await expect(page.getByText('Alerte Inflation', { exact: true })).toBeVisible();
   });
 });

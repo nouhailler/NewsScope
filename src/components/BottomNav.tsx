@@ -7,78 +7,65 @@ interface BottomNavProps {
   favoritesCount: number;
 }
 
-export const BottomNav: React.FC<BottomNavProps> = ({
-  activeTab,
-  onTabChange,
-  favoritesCount,
-}) => {
-  const tabs = [
-    {
-      id: 'flux-direct' as ActiveTab,
-      label: 'Flux Direct',
-      shortLabel: 'Flux',
-      icon: 'rss_feed',
-    },
-    {
-      id: 'favoris' as ActiveTab,
-      label: 'Favoris',
-      shortLabel: 'Favoris',
-      icon: 'bookmark',
-      badge: favoritesCount,
-    },
-    {
-      id: 'filtres' as ActiveTab,
-      label: 'Filtres',
-      shortLabel: 'Filtres',
-      icon: 'tune',
-    },
-    {
-      id: 'a-propos' as ActiveTab,
-      label: 'À propos',
-      shortLabel: 'À propos',
-      icon: 'policy',
-    },
-  ];
+const TABS: { id: ActiveTab; label: string; icon: string }[] = [
+  { id: 'flux-direct', label: 'Flux', icon: 'newspaper' },
+  { id: 'favoris', label: 'Favoris', icon: 'bookmark' },
+  { id: 'filtres', label: 'Filtres', icon: 'tune' },
+  { id: 'a-propos', label: 'À propos', icon: 'info' },
+];
 
-  return (
-    <nav className="fixed bottom-0 inset-x-0 z-40 pb-safe bg-[#060e20]/92 backdrop-blur-xl border-t border-[#222a3d]/70 shadow-[0_-1px_12px_rgba(0,0,0,0.45)]">
-      <div className="flex justify-around items-center h-16 max-w-lg mx-auto px-2">
-        {tabs.map((tab) => {
-          const isActive =
-            activeTab === tab.id || (tab.id === 'flux-direct' && activeTab === 'detail');
-          return (
-            <button
-              key={tab.id}
-              onClick={() => onTabChange(tab.id)}
-              className={`relative flex flex-col items-center justify-center min-w-[64px] min-h-[48px] px-2 py-1 transition-all ${
-                isActive
-                  ? 'text-[#38bdf8] font-semibold'
-                  : 'text-[#bdc8d1] hover:text-[#dae2fd]'
-              }`}
-            >
-              <div className="relative flex items-center justify-center">
-                <span
-                  className="material-symbols-outlined text-[22px]"
-                  style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
-                >
-                  {tab.icon}
-                </span>
-                {tab.badge !== undefined && tab.badge > 0 && (
-                  <span className="absolute -top-1 -right-2.5 px-1 py-0.2 rounded-full bg-[#ec6a06] text-[#ffdbca] font-mono text-[9px] font-bold leading-none shadow-sm">
-                    {tab.badge}
-                  </span>
-                )}
-              </div>
-              <span className="font-['Geist'] text-[11px] tracking-wider uppercase mt-1">
-                {tab.shortLabel}
+/**
+ * Navigation principale unique :
+ * - mobile/tablette : barre fixe en bas de l'écran ;
+ * - grand écran (lg) : onglets centrés dans l'en-tête.
+ */
+export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange, favoritesCount }) => (
+  <nav
+    aria-label="Navigation principale"
+    className="fixed z-50 bottom-0 inset-x-0 pb-safe bg-surface/90 backdrop-blur-xl border-t border-surface-container-high lg:bottom-auto lg:top-[env(safe-area-inset-top,0px)] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 lg:pb-0 lg:bg-transparent lg:backdrop-blur-none lg:border-0"
+  >
+    <div className="flex justify-around items-center h-16 max-w-lg mx-auto px-2 lg:h-14 lg:gap-1 lg:px-0">
+      {TABS.map((tab) => {
+        const isActive = activeTab === tab.id || (tab.id === 'flux-direct' && activeTab === 'detail');
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onTabChange(tab.id)}
+            aria-current={isActive ? 'page' : undefined}
+            className={`relative flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 min-w-[64px] min-h-[48px] lg:min-h-0 lg:h-9 px-2 lg:px-3 rounded-lg font-sans transition-colors ${
+              isActive
+                ? 'text-on-surface lg:bg-surface-container-high'
+                : 'text-on-surface-variant hover:text-on-surface lg:hover:bg-surface-container'
+            }`}
+          >
+            <span className="relative flex items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="material-symbols-outlined text-[22px] lg:text-[18px]"
+                style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
+              >
+                {tab.icon}
               </span>
-              {isActive && (
-                <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-[#38bdf8]" />
+              {tab.id === 'favoris' && favoritesCount > 0 && (
+                <span className="absolute -top-1 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-secondary-container text-white font-sans text-[10px] font-bold leading-4 text-center lg:hidden">
+                  {favoritesCount}
+                </span>
               )}
-            </button>
-          );
-        })}
-      </div>
-    </nav>
-  );
-};
+            </span>
+            <span className="text-[11px] lg:text-sm font-medium">{tab.label}</span>
+            {tab.id === 'favoris' && favoritesCount > 0 && (
+              <span className="hidden lg:inline text-xs tabular-nums text-on-surface-variant">{favoritesCount}</span>
+            )}
+            {isActive && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-primary-container lg:hidden"
+              />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  </nav>
+);

@@ -1,5 +1,16 @@
 # Changelog — NewsScope Wire
 
+## V3.3 — 14 décembre 2026 : relais GDELT à IP propre
+
+### Ajouté
+- **Mode relais** pour Cloudflare Pages : avec les variables `GDELT_RELAY_URL` et `GDELT_RELAY_TOKEN`, la fonction
+  `/api/gdelt` transmet la requête validée à un serveur NewsScope (`server.ts`) hébergé sur une machine à IP
+  propre, au lieu d'appeler GDELT depuis les IP partagées de Cloudflare (sources fréquentes de `429`).
+- `server.ts` : variable `RELAY_TOKEN` ; si elle est définie, `/api/gdelt` exige l'en-tête
+  `X-NewsScope-Relay-Token` (sinon `401`).
+- En-tête de diagnostic `X-Upstream: relay | direct` sur la fonction Cloudflare.
+- `Dockerfile` pour lancer le serveur / relais sur un VPS. Guide : `docs/DEPLOYMENT.md` §3 bis.
+
 ## V3.2 — 14 décembre 2026 : Filtres et À propos
 
 ### Modifié

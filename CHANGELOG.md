@@ -1,4 +1,20 @@
-# Changelog — NewsScope Wire
+# Changelog — NewsScope
+
+## V4.0 — 14 décembre 2026 : flux RSS à la place de GDELT
+
+### Modifié
+- **Source des articles** : les titres viennent désormais des flux RSS publics de 11 rédactions (Le Monde,
+  franceinfo, France 24, RFI, Le Figaro, Les Échos, BBC News, The Guardian, Al Jazeera, DW, New York Times),
+  lus par le Worker sur `/api/news` et mis en cache 10 minutes. Plus de requête GDELT, plus d'erreurs 429.
+- Une source en panne est signalée « indisponible » sans bloquer les autres.
+- L'onglet **Filtres** devient **Sources** : langue et choix des rédactions, avec l'état de chaque flux.
+- Flux : recherche, période (Tout / 6 h / 24 h), filtre par source, actualisation automatique toutes les 10 min.
+- Nouvelle base locale `NewsScope` ; l'ancienne `NewsScope_v1` est supprimée (favoris GDELT non repris).
+
+### Supprimé
+- Proxy GDELT, mode relais, `server.ts`, `Dockerfile`, fonctions Cloudflare Pages, mode démonstration,
+  diagnostic réseau, inspecteur JSON, préréglages de filtres, dépendances inutilisées.
+- Aucune variable ni secret n'est plus nécessaire au déploiement.
 
 ## V3.4 — 14 décembre 2026 : déploiement Cloudflare Workers
 

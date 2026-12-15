@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActiveTab, DataSourceMode, LiveFetchState } from '../types';
+import { ActiveTab, FeedState } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
 import { THEME_ICONS, THEME_LABELS, useTheme } from '../hooks/useTheme';
 
@@ -7,50 +7,31 @@ interface HeaderProps {
   onTabChange: (tab: ActiveTab) => void;
   isOffline: boolean;
   onToggleOffline: () => void;
-  onOpenDiagnostic: () => void;
-  dataMode: DataSourceMode;
-  liveState: LiveFetchState;
+  feed: FeedState;
 }
 
 /** État résumé en un mot, affiché dans la pastille de l'en-tête */
-function getStatus(
-  isOffline: boolean,
-  dataMode: DataSourceMode,
-  liveState: LiveFetchState
-): { label: string; detail: string; dot: string; text: string } {
+function getStatus(isOffline: boolean, feed: FeedState): { label: string; detail: string; dot: string; text: string } {
   if (isOffline) {
     return { label: 'Hors-ligne', detail: 'Archives et cache local uniquement', dot: 'bg-warning', text: 'text-warning' };
   }
-  if (dataMode === 'demo') {
-    return { label: 'Démo', detail: 'Jeu de démonstration fictif', dot: 'bg-warning', text: 'text-warning' };
+  if (feed.isLoading) {
+    return { label: 'Synchro…', detail: 'Lecture des flux RSS', dot: 'bg-primary-container animate-pulse', text: 'text-primary' };
   }
-  if (liveState.isLoading || liveState.connectionStatus === 'loading') {
-    return { label: 'Synchro…', detail: 'Interrogation de GDELT DOC 2.0', dot: 'bg-primary-container animate-pulse', text: 'text-primary' };
+  if (feed.error) {
+    return { label: 'Erreur', detail: feed.error, dot: 'bg-danger', text: 'text-danger' };
   }
-  if (liveState.rateLimited || liveState.connectionStatus === 'rate_limited') {
-    return { label: 'Limité', detail: liveState.lastError || 'Limite de débit GDELT (429)', dot: 'bg-warning', text: 'text-warning' };
-  }
-  if (
-    liveState.lastError ||
-    liveState.connectionStatus === 'proxy_error' ||
-    liveState.connectionStatus === 'network_error' ||
-    liveState.connectionStatus === 'unavailable'
-  ) {
-    return { label: 'Erreur', detail: liveState.lastError || 'Connecteur GDELT en erreur', dot: 'bg-danger', text: 'text-danger' };
-  }
-  return { label: 'Direct', detail: 'Flux GDELT DOC 2.0 opérationnel', dot: 'bg-success', text: 'text-success' };
+  return { label: 'Direct', detail: 'Flux RSS à jour', dot: 'bg-success', text: 'text-success' };
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onTabChange,
   isOffline,
   onToggleOffline,
-  onOpenDiagnostic,
-  dataMode,
-  liveState,
+  feed,
 }) => {
   const { preference, cyclePreference } = useTheme();
-  const status = getStatus(isOffline, dataMode, liveState);
+  const status = getStatus(isOffline, feed);
   const iconButton =
     'w-9 h-9 flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors';
 
@@ -73,16 +54,14 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onOpenDiagnostic}
-            title={`${status.detail} — ouvrir le diagnostic réseau`}
-            aria-label={`État : ${status.label}. Ouvrir le diagnostic réseau`}
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 mr-1 rounded-full border border-surface-container-high bg-surface-container-low font-sans text-xs font-medium hover:bg-surface-container-high transition-colors"
+          <span
+            role="status"
+            title={status.detail}
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 mr-1 rounded-full border border-surface-container-high bg-surface-container-low font-sans text-xs font-medium"
           >
             <span aria-hidden="true" className={`w-2 h-2 rounded-full ${status.dot}`} />
             <span className={status.text}>{status.label}</span>
-          </button>
+          </span>
 
           <PWAInstallButton className="hidden md:flex mr-1" />
 

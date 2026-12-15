@@ -1,6 +1,5 @@
 /**
  * Formatage d'heure orienté lecture (heure locale de l'utilisateur), utilisé par les cartes et le détail.
- * Les libellés UTC « techniques » restent fournis par dateUtils.getFreshnessInfo.
  */
 
 const MINUTE = 60 * 1000;

@@ -22,7 +22,6 @@ export const FEEDS: FeedSource[] = [
   { id: 'france24', name: 'France 24', url: 'https://www.france24.com/fr/rss', lang: 'fr', site: 'france24.com' },
   { id: 'rfi', name: 'RFI', url: 'https://www.rfi.fr/fr/rss', lang: 'fr', site: 'rfi.fr' },
   { id: 'lefigaro', name: 'Le Figaro', url: 'https://www.lefigaro.fr/rss/figaro_actualites.xml', lang: 'fr', site: 'lefigaro.fr' },
-  { id: 'lesechos', name: 'Les Échos', url: 'https://syndication.lesechos.fr/rss/rss_une.xml', lang: 'fr', site: 'lesechos.fr' },
   { id: 'bbc', name: 'BBC News', url: 'https://feeds.bbci.co.uk/news/world/rss.xml', lang: 'en', site: 'bbc.com' },
   { id: 'guardian', name: 'The Guardian', url: 'https://www.theguardian.com/world/rss', lang: 'en', site: 'theguardian.com' },
   { id: 'aljazeera', name: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml', lang: 'en', site: 'aljazeera.com' },

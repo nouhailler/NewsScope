@@ -1,5 +1,10 @@
 # Changelog — NewsScope
 
+## V4.1 — 26 décembre 2026
+
+### Supprimé
+- Source **Les Échos** : son flux RSS répondait « HTTP 503 » aux requêtes du Worker. Il reste 10 sources.
+
 ## V4.0 — 14 décembre 2026 : flux RSS à la place de GDELT
 
 ### Modifié

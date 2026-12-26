@@ -11,7 +11,6 @@ l'article complet se lit sur le site de la rédaction.
 | France 24 | fr | https://www.france24.com/fr/rss |
 | RFI | fr | https://www.rfi.fr/fr/rss |
 | Le Figaro | fr | https://www.lefigaro.fr/rss/figaro_actualites.xml |
-| Les Échos | fr | https://syndication.lesechos.fr/rss/rss_une.xml |
 | BBC News | en | https://feeds.bbci.co.uk/news/world/rss.xml |
 | The Guardian | en | https://www.theguardian.com/world/rss |
 | Al Jazeera | en | https://www.aljazeera.com/xml/rss/all.xml |

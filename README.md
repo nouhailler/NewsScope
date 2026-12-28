@@ -12,7 +12,7 @@ Navigateur ──► /api/news (Worker Cloudflare) ──► flux RSS des rédac
      └──── JSON trié ◄────────┘   cache 10 min à l'Edge
 ```
 
-- Le Worker (`worker/index.ts`) lit les 11 flux définis dans `shared/feeds.ts`, les analyse
+- Le Worker (`worker/index.ts`) lit les 10 flux définis dans `shared/feeds.ts`, les analyse
   (RSS 2.0, RSS 1.0/RDF, Atom), retire les paramètres de suivi des liens et renvoie une liste triée par date.
 - Une source en panne n'empêche pas les autres : elle est signalée « indisponible » dans l'application.
 - La réponse est mise en cache 10 minutes : les sites ne sont pas sollicités à chaque visite.
@@ -30,7 +30,7 @@ Le bouton nuage de l'en-tête active le **mode hors connexion** : seuls les arch
 
 ## Sources
 
-Le Monde, franceinfo, France 24, RFI, Le Figaro, Les Échos, BBC News, The Guardian, Al Jazeera, DW, New York Times.
+Le Monde, franceinfo, France 24, RFI, Le Figaro, BBC News, The Guardian, Al Jazeera, DW, New York Times.
 Reuters, Bloomberg et l'AFP ne publient pas de flux public gratuit. Voir [`docs/SOURCES.md`](./docs/SOURCES.md).
 
 ## Développement

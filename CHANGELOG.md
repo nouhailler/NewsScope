@@ -1,5 +1,19 @@
 # Changelog — NewsScope
 
+## V4.2 — 30 décembre 2026 : vos propres flux RSS et OPML
+
+### Ajouté
+- Onglet **Sources**, section **Mes flux** : ajout d'un flux par son lien RSS ou Atom (ou l'adresse d'un site qui
+  annonce son flux), vérifié avant l'ajout ; **import d'un fichier OPML** et **export OPML** de toutes les sources ;
+  langue automatique ou choisie, modifiable par flux ; masquer ou retirer un flux. 50 flux personnels au plus,
+  mémorisés sur l'appareil.
+- Route `GET /api/feed?url=…` sur le Worker (et le serveur de développement) : lit un flux quelconque, refuse les
+  adresses de réseau local, cache 10 min.
+
+### Modifié
+- Une erreur réseau vers un flux s'affiche « site injoignable » au lieu de « fetch failed ».
+- Si `/api/news` échoue, les articles des flux personnels restent affichés.
+
 ## V4.1 — 26 décembre 2026
 
 ### Supprimé

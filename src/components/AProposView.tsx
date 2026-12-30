@@ -2,7 +2,7 @@ import React from 'react';
 import { APP_VERSION, Section } from './ui';
 
 const principles = [
-  { icon: 'rss_feed', title: 'Sources ouvertes', text: 'Flux RSS publics des rédactions, lus toutes les 10 minutes au plus.' },
+  { icon: 'rss_feed', title: 'Sources ouvertes', text: 'Flux RSS publics des rédactions, et les vôtres (lien RSS ou OPML), lus toutes les 10 minutes au plus.' },
   { icon: 'cookie_off', title: 'Aucun traçage', text: 'Ni cookie, ni compte, ni statistiques d’usage.' },
   { icon: 'smartphone', title: 'Tout reste ici', text: 'Favoris, archives et cache vivent sur cet appareil.' },
   { icon: 'open_in_new', title: 'Article à la source', text: 'Titre et chapô ici, article complet sur le site du journal.' },
@@ -10,7 +10,7 @@ const principles = [
 
 const pipeline = [
   { icon: 'public', title: 'Flux RSS des rédactions', text: 'Le Monde, franceinfo, BBC, The Guardian…' },
-  { icon: 'cloud', title: 'Worker Cloudflare /api/news', text: 'Lit les flux en parallèle, fusionne, garde le résultat 10 min en cache.' },
+  { icon: 'cloud', title: 'Worker Cloudflare /api/news et /api/feed', text: 'Lit les flux en parallèle, fusionne, garde le résultat 10 min en cache.' },
   { icon: 'phone_android', title: 'Application', text: 'Affiche, filtre et garde vos favoris hors-ligne (IndexedDB).' },
 ];
 

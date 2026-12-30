@@ -4,10 +4,12 @@
 
 | Partie | Fichiers | Rôle |
 | --- | --- | --- |
-| Agrégation RSS | `shared/feeds.ts` | Liste des sources, téléchargement parallèle (délai 8 s par flux), analyse RSS 2.0 / RSS 1.0 / Atom, nettoyage des liens, tri par date. |
-| Worker | `worker/index.ts` | `GET /api/news` avec cache Edge 10 min ; sert les fichiers de `dist/`. |
-| Serveur de dév. | `vite.config.ts` | `/api/news` en développement (cache mémoire 10 min). |
-| Client | `src/services/newsService.ts` | Appel de `/api/news` (délai 20 s), messages d'erreur en français. |
+| Agrégation RSS | `shared/feeds.ts` | Liste des sources, téléchargement parallèle (délai 8 s par flux), analyse RSS 2.0 / RSS 1.0 / Atom, nettoyage des liens, tri par date. Lecture d'un flux quelconque (`fetchSingleFeed`) : contrôle d'adresse, découverte du flux d'une page HTML, titre et langue. |
+| OPML | `shared/opml.ts` | Lecture (`parseOpml`) et écriture (`buildOpml`) de listes de flux. |
+| Worker | `worker/index.ts` | `GET /api/news` et `GET /api/feed?url=…`, cache Edge 10 min ; sert les fichiers de `dist/`. |
+| Serveur de dév. | `vite.config.ts` | `/api/news` (cache mémoire 10 min) et `/api/feed` en développement. |
+| Client | `src/services/newsService.ts` | `/api/news` et un appel `/api/feed` par flux personnel (6 en parallèle, délai 20 s), fusion et tri ; messages d'erreur en français. |
+| Flux personnels | `src/utils/customFeeds.ts` | Liste mémorisée, dédoublonnage, import OPML, limite de 50. |
 | Application | `src/App.tsx`, `src/components/*` | Écrans Flux, Favoris, Sources, À propos, Détail. |
 | Stockage local | `src/utils/indexedDB.ts`, `src/utils/storage.ts`, `src/utils/filterDefaults.ts` | IndexedDB et `localStorage`. |
 | Hors connexion | `public/sw.js` | Met en cache l'interface ; `/api/*` n'est jamais mis en cache par le service worker. |
@@ -30,11 +32,22 @@ Base IndexedDB `NewsScope` (version 1). L'ancienne base `NewsScope_v1` est suppr
 | `archives` | Articles archivés (et favoris) | Jusqu'à suppression |
 | `favorites` | Identifiants des favoris | Jusqu'à suppression |
 
-`localStorage` : `newsscope_filters_v4` (sources masquées, langue), `newsscope_offline_mode`,
+`localStorage` : `newsscope_filters_v4` (sources masquées, langue), `newsscope_custom_feeds_v1`
+(flux personnels : `id`, `name`, `url`, `lang`, `site`), `newsscope_offline_mode`,
 `newsscope_auto_refresh`, `newsscope_theme`.
+
+## Flux personnels
+
+- Identifiant `c-<empreinte de l'URL>` ; les articles reçoivent `c-…-<empreinte du lien>`, le nom, le site et la
+  langue choisis par l'utilisateur.
+- `GET /api/feed?url=…` renvoie `{ fetchedAt, url, title, site, lang, items }` (`200`, mis en cache 10 min),
+  `{ error }` avec `400` (adresse refusée) ou `502` (flux injoignable ou illisible, non mis en cache).
+- Si `/api/news` échoue mais qu'un flux personnel répond, ses articles sont affichés et les sources par défaut
+  sont signalées indisponibles.
 
 ## Actualisation
 
-- Au démarrage, au retour de la connexion, sur le bouton « Actualiser ».
+- Au démarrage, au retour de la connexion, sur le bouton « Actualiser », et après chaque ajout, retrait ou
+  changement de langue d'un flux personnel.
 - Toutes les 10 minutes si « Auto » est activé.
 - Une requête en cours est annulée si une nouvelle commence.

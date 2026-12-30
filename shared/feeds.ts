@@ -221,27 +221,177 @@ export function parseFeed(xml: string, source: FeedSource): NewsItem[] {
   return items;
 }
 
-async function fetchFeed(source: FeedSource, fetchFn: typeof fetch, timeoutMs: number): Promise<NewsItem[]> {
+const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8';
+/** Taille maximale d'un flux ou d'une page lue (octets / caractères) */
+export const MAX_FEED_BYTES = 3_000_000;
+
+async function fetchText(url: string, fetchFn: typeof fetch, timeoutMs: number): Promise<{ text: string; url: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchFn(source.url, {
+    const res = await fetchFn(url, {
       signal: controller.signal,
-      headers: {
-        'User-Agent': 'NewsScope/4.0 (lecteur RSS)',
-        Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
-      },
+      headers: { 'User-Agent': 'NewsScope/4.2 (lecteur RSS)', Accept: FEED_ACCEPT },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const items = parseFeed(await res.text(), source);
-    if (items.length === 0) throw new Error('flux vide ou illisible');
-    return items;
+    const finalUrl = res.url || url;
+    const parsed = safeUrl(finalUrl);
+    if (!parsed) throw new Error('redirection vers une adresse non autorisée');
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_FEED_BYTES) throw new Error('flux trop volumineux');
+    const text = await res.text();
+    if (text.length > MAX_FEED_BYTES) throw new Error('flux trop volumineux');
+    return { text, url: finalUrl };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') throw new Error(`délai dépassé (${timeoutMs / 1000} s)`);
+    if (err instanceof TypeError) throw new Error('site injoignable');
     throw err;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchFeed(source: FeedSource, fetchFn: typeof fetch, timeoutMs: number): Promise<NewsItem[]> {
+  const { text } = await fetchText(source.url, fetchFn, timeoutMs);
+  const items = parseFeed(text, source);
+  if (items.length === 0) throw new Error('flux vide ou illisible');
+  return items;
+}
+
+// ---------------------------------------------------------------------------
+// Flux ajoutés par l'utilisateur (lien RSS ou import OPML)
+// ---------------------------------------------------------------------------
+
+/** Préfixe des identifiants de flux personnels */
+export const CUSTOM_FEED_PREFIX = 'c-';
+
+/** Identifiant stable d'un flux personnel, dérivé de son URL */
+export function customFeedId(url: string): string {
+  return `${CUSTOM_FEED_PREFIX}${hashId(url)}`;
+}
+
+function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (!h.includes('.') && !h.includes(':')) return true; // nom court de réseau local
+  if (h.includes(':')) return true; // IPv6 littérale : refusée (rare pour un flux public)
+  const ip = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ip) return false;
+  const [a, b] = [Number(ip[1]), Number(ip[2])];
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+/** URL http(s) publique (ni réseau local, ni port exotique, ni identifiants), sinon null */
+export function safeUrl(raw: string): URL | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    if (url.username || url.password) return null;
+    if (url.port && url.port !== '80' && url.port !== '443') return null;
+    if (isPrivateHost(url.hostname)) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+/** Normalise une adresse saisie (ajoute https:// si besoin, retire le fragment). null si refusée. */
+export function normalizeFeedUrl(raw: string): string | null {
+  let text = raw.trim();
+  if (!text) return null;
+  if (/^feed:/i.test(text)) text = text.replace(/^feed:(\/\/)?/i, '');
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(text)) text = `https://${text}`;
+  const url = safeUrl(text);
+  if (!url) return null;
+  url.hash = '';
+  return url.toString();
+}
+
+/** Langue d'un flux d'après `<language>` ou `xml:lang`, si c'est le français ou l'anglais */
+export function detectFeedLang(xml: string): 'fr' | 'en' | null {
+  const head = xml.slice(0, 5000);
+  const raw =
+    toPlainText(tagContent(head, 'language') ?? tagContent(head, 'dc:language')) ||
+    (head.match(/xml:lang\s*=\s*["']([^"']+)["']/i)?.[1] ?? '');
+  const code = raw.trim().toLowerCase();
+  if (code.startsWith('fr')) return 'fr';
+  if (code.startsWith('en')) return 'en';
+  return null;
+}
+
+/** Titre du flux (avant le premier article) */
+export function feedTitle(xml: string): string {
+  const first = xml.search(/<(item|entry)[\s>]/i);
+  const head = first >= 0 ? xml.slice(0, first) : xml.slice(0, 5000);
+  return toPlainText(tagContent(head, 'title')).slice(0, 120);
+}
+
+function looksLikeFeed(text: string): boolean {
+  return /<(rss|feed|rdf:RDF)[\s>]/i.test(text.slice(0, 5000));
+}
+
+/** Lien `<link rel="alternate" type="application/rss+xml">` d'une page HTML */
+export function discoverFeedLink(html: string, baseUrl: string): string | null {
+  for (const el of html.match(/<link\b[^>]*>/gi) ?? []) {
+    if (!/rel\s*=\s*["']?[^"'>]*alternate/i.test(el)) continue;
+    if (!/type\s*=\s*["']?application\/(rss|atom)\+xml/i.test(el)) continue;
+    const href = el.match(/href\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const value = href ? decodeEntities(href[2] ?? href[3] ?? href[4] ?? '') : '';
+    if (!value) continue;
+    try {
+      return new URL(value, baseUrl).toString();
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+export interface SingleFeedResponse {
+  fetchedAt: string;
+  /** Adresse réelle du flux (peut différer de l'adresse saisie : page HTML, redirection) */
+  url: string;
+  title: string;
+  site: string;
+  lang: 'fr' | 'en' | null;
+  items: NewsItem[];
+}
+
+/**
+ * Lit un flux quelconque. Si l'adresse mène à une page HTML, cherche le flux qu'elle annonce.
+ * Lève une erreur au message lisible (en français) si l'adresse est refusée ou le flux illisible.
+ */
+export async function fetchSingleFeed(
+  rawUrl: string,
+  options: { fetchFn?: typeof fetch; timeoutMs?: number; now?: Date } = {}
+): Promise<SingleFeedResponse> {
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? FEED_TIMEOUT_MS;
+  const url = normalizeFeedUrl(rawUrl);
+  if (!url) throw new Error('adresse invalide ou non autorisée');
+
+  let page = await fetchText(url, fetchFn, timeoutMs);
+  if (!looksLikeFeed(page.text)) {
+    const found = discoverFeedLink(page.text, page.url);
+    const safe = found ? normalizeFeedUrl(found) : null;
+    if (!safe) throw new Error('aucun flux RSS ou Atom trouvé à cette adresse');
+    page = await fetchText(safe, fetchFn, timeoutMs);
+    if (!looksLikeFeed(page.text)) throw new Error('aucun flux RSS ou Atom trouvé à cette adresse');
+  }
+
+  const feedUrl = normalizeFeedUrl(page.url) ?? url;
+  const site = new URL(feedUrl).hostname.replace(/^(www|feeds?|rss)\./, '');
+  const title = feedTitle(page.text) || site;
+  const lang = detectFeedLang(page.text);
+  const source: FeedSource = { id: customFeedId(feedUrl), name: title, url: feedUrl, lang: lang ?? 'fr', site };
+  const items = parseFeed(page.text, source);
+  if (items.length === 0) throw new Error('flux vide ou illisible');
+  return { fetchedAt: (options.now ?? new Date()).toISOString(), url: feedUrl, title, site, lang, items };
 }
 
 /** Récupère toutes les sources en parallèle et fusionne les articles, du plus récent au plus ancien */

@@ -105,4 +105,45 @@ describe('Application NewsScope', () => {
     await screen.findByRole('button', { name: 'Réessayer' });
     assert.ok(screen.getAllByText(/Aucune source n’a répondu/).length >= 1);
   });
+
+  test('Sources : ajout d’un flux RSS par son lien, articles affichés, puis retrait', async () => {
+    const feedUrl = 'https://blog.example.org/rss';
+    const fn = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/news') return new Response(JSON.stringify({ fetchedAt: new Date().toISOString(), items: ITEMS, sources: [] }));
+      assert.strictEqual(url, `/api/feed?url=${encodeURIComponent(feedUrl)}`);
+      return new Response(
+        JSON.stringify({
+          fetchedAt: new Date().toISOString(),
+          url: feedUrl,
+          title: 'Le blog perso',
+          site: 'blog.example.org',
+          lang: 'fr',
+          items: [{ ...ITEMS[0], id: 'tmp', url: 'https://blog.example.org/1', title: 'Billet du blog', publishedAt: new Date().toISOString() }],
+        })
+      );
+    }) as typeof fetch;
+    window.fetch = fn;
+    globalThis.fetch = fn;
+
+    render(<App />);
+    await screen.findByText('Le Parlement vote le budget');
+    fireEvent.click(screen.getAllByRole('button', { name: /Sources/ })[0]);
+    fireEvent.change(screen.getByLabelText('Adresse du flux RSS'), { target: { value: 'blog.example.org/rss' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+
+    await screen.findByText(/« Le blog perso » ajouté/);
+    assert.match(window.localStorage.getItem('newsscope_custom_feeds_v1') ?? '', /blog\.example\.org\/rss/);
+    await waitFor(() => screen.getByText(/1 article\(s\)/));
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Flux/ })[0]);
+    await screen.findByText('Billet du blog');
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Sources/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer Le blog perso' }));
+    assert.strictEqual(window.localStorage.getItem('newsscope_custom_feeds_v1'), '[]');
+    fireEvent.click(screen.getAllByRole('button', { name: /Flux/ })[0]);
+    await screen.findByText('Le Parlement vote le budget');
+    assert.strictEqual(screen.queryByText('Billet du blog'), null);
+  });
 });

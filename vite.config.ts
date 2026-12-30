@@ -2,9 +2,9 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig, type Plugin } from 'vite';
-import { fetchAllFeeds, type NewsResponse } from './shared/feeds.ts';
+import { fetchAllFeeds, fetchSingleFeed, type NewsResponse } from './shared/feeds.ts';
 
-/** En développement, /api/news est servi par le même code que le Worker (cache mémoire de 10 min). */
+/** En développement, /api/news et /api/feed sont servis par le même code que le Worker (cache mémoire de 10 min). */
 function newsDevApi(): Plugin {
   let cached: { at: number; data: NewsResponse } | null = null;
   return {
@@ -23,6 +23,16 @@ function newsDevApi(): Plugin {
         }
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.end(JSON.stringify(cached.data));
+      });
+      server.middlewares.use('/api/feed', async (req, res) => {
+        const url = new URL(req.url ?? '/', 'http://localhost').searchParams.get('url') ?? '';
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        try {
+          res.end(JSON.stringify(await fetchSingleFeed(url)));
+        } catch (err) {
+          res.statusCode = /invalide/.test(String(err)) ? 400 : 502;
+          res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+        }
       });
     },
   };

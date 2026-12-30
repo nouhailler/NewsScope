@@ -1,6 +1,6 @@
 # Déploiement
 
-NewsScope se déploie sur **Cloudflare Workers** (fichiers statiques + une route `/api/news`).
+NewsScope se déploie sur **Cloudflare Workers** (fichiers statiques + les routes `/api/news` et `/api/feed`).
 Aucune variable d'environnement, aucun secret, aucune clé d'API.
 
 ## Configuration (`wrangler.toml`)
@@ -40,6 +40,15 @@ npm run deploy
 | `405` | Méthode autre que `GET`. |
 | `404` | Autre route `/api/*`. |
 
+## Réponses de `/api/feed?url=…`
+
+| Code | Cas |
+| --- | --- |
+| `200` | Flux lu : `{ fetchedAt, url, title, site, lang, items }`. Mis en cache 10 min à l'Edge. |
+| `400` | Paramètre `url` absent, invalide ou non autorisé (réseau local, port exotique…). |
+| `502` | Site injoignable, flux vide, illisible ou trop volumineux, aucun flux trouvé sur la page : `{ error }`. Non mis en cache. |
+| `405` | Méthode autre que `GET`. |
+
 ## Dépannage
 
 | Symptôme | Cause probable | Action |
@@ -49,7 +58,10 @@ npm run deploy
 | Une source « flux vide ou illisible » | URL du flux changée | Mettre à jour l'URL dans `shared/feeds.ts`. |
 | « … introuvable sur ce serveur (/api/news) » | Site servi sans le Worker (hébergement statique seul) | Déployer avec `wrangler deploy`. |
 | « Missing entry-point to Worker script » | Ancienne configuration | Vérifier `main` dans `wrangler.toml`. |
+| Ajout d'un flux : « service /api/feed introuvable » | Worker antérieur à la V4.2 encore déployé | Redéployer. |
+| Ajout d'un flux : « aucun flux RSS ou Atom trouvé » | Adresse d'une page qui n'annonce pas de flux | Chercher le lien RSS sur le site (souvent `/feed`, `/rss`, `/rss.xml`). |
 
 ## Ajouter ou retirer une source
 
-Modifier la liste `FEEDS` dans `shared/feeds.ts` (`id`, `name`, `url`, `lang`, `site`), puis redéployer.
+Pour tous les visiteurs : modifier la liste `FEEDS` dans `shared/feeds.ts` (`id`, `name`, `url`, `lang`, `site`),
+puis redéployer. Pour soi seul : onglet **Sources → Mes flux**, sans redéploiement.

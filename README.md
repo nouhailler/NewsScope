@@ -8,6 +8,8 @@ pas de traçage : les articles s'ouvrent sur le site de la rédaction.
 
 ```
 Navigateur ──► /api/news (Worker Cloudflare) ──► flux RSS des rédactions (en parallèle)
+     │                       │
+     ├──► /api/feed?url=… ───┼──► vos flux personnels (un appel par flux)
      ▲                       │
      └──── JSON trié ◄────────┘   cache 10 min à l'Edge
 ```
@@ -16,6 +18,8 @@ Navigateur ──► /api/news (Worker Cloudflare) ──► flux RSS des rédac
   (RSS 2.0, RSS 1.0/RDF, Atom), retire les paramètres de suivi des liens et renvoie une liste triée par date.
 - Une source en panne n'empêche pas les autres : elle est signalée « indisponible » dans l'application.
 - La réponse est mise en cache 10 minutes : les sites ne sont pas sollicités à chaque visite.
+- Vos **flux personnels** (lien RSS/Atom ou fichier OPML, onglet Sources) sont lus par `/api/feed`
+  et mélangés aux autres articles. Leur liste reste sur votre appareil.
 
 ## Écrans
 
@@ -23,14 +27,15 @@ Navigateur ──► /api/news (Worker Cloudflare) ──► flux RSS des rédac
 | --- | --- |
 | **Flux** | Articles récents, recherche, période (Tout / 6 h / 24 h), filtre par source, actualisation manuelle ou automatique (10 min). |
 | **Favoris** | Favoris, archives et cache des dernières 24 h ; vider le cache ou tout effacer. |
-| **Sources** | Choix de la langue (toutes, français, anglais) et des rédactions affichées ; état de chaque flux. |
+| **Sources** | Choix de la langue (toutes, français, anglais) et des rédactions affichées ; état de chaque flux. Section **Mes flux** : ajouter un lien RSS, importer ou exporter un fichier OPML, retirer un flux. |
 | **À propos** | Principes et fonctionnement. |
 
 Le bouton nuage de l'en-tête active le **mode hors connexion** : seuls les archives et le cache local sont affichés.
 
 ## Sources
 
-Le Monde, franceinfo, France 24, RFI, Le Figaro, BBC News, The Guardian, Al Jazeera, DW, New York Times.
+Par défaut : Le Monde, franceinfo, France 24, RFI, Le Figaro, BBC News, The Guardian, Al Jazeera, DW, New York Times.
+Vous pouvez en ajouter jusqu'à 50 dans **Sources → Mes flux**.
 Reuters, Bloomberg et l'AFP ne publient pas de flux public gratuit. Voir [`docs/SOURCES.md`](./docs/SOURCES.md).
 
 ## Développement
@@ -43,7 +48,7 @@ npm install
 npm run dev
 ```
 
-Le serveur Vite fournit aussi `/api/news` (cache mémoire 10 min). Autres commandes :
+Le serveur Vite fournit aussi `/api/news` (cache mémoire 10 min) et `/api/feed` (sans cache). Autres commandes :
 
 | Commande | Rôle |
 | --- | --- |

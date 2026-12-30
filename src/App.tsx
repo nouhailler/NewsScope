@@ -5,7 +5,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActiveTab, Dispatch, FeedState, FilterState } from './types';
-import { fetchNews } from './services/newsService';
+import { fetchAllNews } from './services/newsService';
+import { loadCustomFeeds, saveCustomFeeds } from './utils/customFeeds';
+import type { FeedSource } from '../shared/feeds';
 import { applySourceFilters, loadLastFilters, saveLastFilters } from './utils/filterDefaults';
 import { getAutoRefresh, getOfflineMode, setAutoRefresh, setOfflineMode } from './utils/storage';
 import {
@@ -35,6 +37,9 @@ export default function App() {
   const [isOffline, setIsOffline] = useState<boolean>(getOfflineMode());
   const [autoRefresh, setAutoRefreshState] = useState<boolean>(getAutoRefresh());
   const [filters, setFilters] = useState<FilterState>(() => loadLastFilters());
+  const [customFeeds, setCustomFeeds] = useState<FeedSource[]>(() => loadCustomFeeds());
+  const customFeedsRef = useRef(customFeeds);
+  customFeedsRef.current = customFeeds;
 
   const [liveDispatches, setLiveDispatches] = useState<Dispatch[]>([]);
   const [cachedDispatches, setCachedDispatches] = useState<Dispatch[]>([]);
@@ -67,7 +72,7 @@ export default function App() {
     requestRef.current = controller;
     setFeed((f) => ({ ...f, isLoading: true, error: null }));
     try {
-      const res = await fetchNews({ signal: controller.signal });
+      const res = await fetchAllNews(customFeedsRef.current, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setLiveDispatches(res.dispatches);
       setFeed({ isLoading: false, error: null, sources: res.sources, lastSyncTime: new Date() });
@@ -142,6 +147,24 @@ export default function App() {
   const handleFiltersChange = (next: FilterState) => {
     setFilters(next);
     saveLastFilters(next);
+  };
+
+  // Ajout / retrait / langue d'un flux personnel : on mémorise puis on relit les flux
+  const handleCustomFeedsChange = (next: FeedSource[]) => {
+    const ids = new Set(next.map((f) => f.id));
+    const removed = customFeeds.filter((f) => !ids.has(f.id)).map((f) => f.id);
+    customFeedsRef.current = next;
+    setCustomFeeds(next);
+    saveCustomFeeds(next);
+    if (removed.length) {
+      const gone = new Set(removed);
+      setLiveDispatches((list) => list.filter((d) => !gone.has(d.sourceId)));
+      setFeed((f) => ({ ...f, sources: f.sources.filter((s) => !gone.has(s.id)) }));
+      if (filters.hiddenSources.some((id) => gone.has(id))) {
+        handleFiltersChange({ ...filters, hiddenSources: filters.hiddenSources.filter((id) => !gone.has(id)) });
+      }
+    }
+    if (!isOffline) refresh();
   };
 
   const goTo = (tab: ActiveTab) => {
@@ -230,7 +253,13 @@ export default function App() {
         )}
 
         {activeTab === 'sources' && (
-          <SourcesView filters={filters} onChange={handleFiltersChange} statuses={feed.sources} />
+          <SourcesView
+            filters={filters}
+            onChange={handleFiltersChange}
+            statuses={feed.sources}
+            customFeeds={customFeeds}
+            onCustomFeedsChange={handleCustomFeedsChange}
+          />
         )}
 
         {activeTab === 'a-propos' && <AProposView />}

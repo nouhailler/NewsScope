@@ -59,4 +59,32 @@ describe('Worker Cloudflare (worker/index.ts)', () => {
     assert.strictEqual(page.status, 200);
     assert.deepStrictEqual(assetsCalls, ['/favoris']);
   });
+
+  test('/api/feed : lit un flux personnel ; adresse refusée → 400 ; flux illisible → 502', async () => {
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      if (String(input).includes('vide')) return new Response('<html></html>');
+      return new Response(RSS('Billet'));
+    }) as typeof fetch;
+
+    const ok = await worker.fetch(new Request('https://w.example/api/feed?url=blog.example.org%2Frss'), env);
+    assert.strictEqual(ok.status, 200);
+    assert.match(ok.headers.get('cache-control') ?? '', /s-maxage=600/);
+    const body = (await ok.json()) as { url: string; items: unknown[] };
+    assert.strictEqual(body.url, 'https://blog.example.org/rss');
+    assert.strictEqual(body.items.length, 1);
+    assert.deepStrictEqual(calls, ['https://blog.example.org/rss']);
+
+    const refused = await worker.fetch(new Request('https://w.example/api/feed?url=http%3A%2F%2F127.0.0.1%2F'), env);
+    assert.strictEqual(refused.status, 400);
+    const missing = await worker.fetch(new Request('https://w.example/api/feed'), env);
+    assert.strictEqual(missing.status, 400);
+
+    const empty = await worker.fetch(new Request('https://w.example/api/feed?url=https%3A%2F%2Fvide.example%2F'), env);
+    assert.strictEqual(empty.status, 502);
+    assert.strictEqual(empty.headers.get('cache-control'), 'no-store');
+    assert.match(((await empty.json()) as { error: string }).error, /aucun flux/);
+    assert.strictEqual(calls.length, 2);
+  });
 });

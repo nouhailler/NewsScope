@@ -1,6 +1,7 @@
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { type WorkerEnv } from '../worker/index';
+import { onRequest } from '../functions/api/[[path]]';
 import { FEEDS } from '../shared/feeds';
 
 const RSS = (title: string) =>
@@ -37,6 +38,14 @@ describe('Worker Cloudflare (worker/index.ts)', () => {
     assert.strictEqual(body.sources.length, FEEDS.length);
     assert.strictEqual(body.sources.filter((s) => !s.ok).length, 1);
     assert.strictEqual(body.items.length, FEEDS.length - 1);
+    assert.strictEqual(assetsCalls.length, 0);
+  });
+
+  test('déploiement Cloudflare Pages : /api/news renvoie aussi les articles en JSON', async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => new Response(RSS(`Article ${String(input)}`))) as typeof fetch;
+    const res = await onRequest({ request: new Request('https://p.example/api/news'), env, waitUntil: () => {} });
+    assert.match(res.headers.get('content-type') ?? '', /application\/json/);
+    assert.strictEqual(((await res.json()) as { items: unknown[] }).items.length, FEEDS.length);
     assert.strictEqual(assetsCalls.length, 0);
   });
 

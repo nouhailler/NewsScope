@@ -26,6 +26,12 @@ npx wrangler login
 npm run deploy
 ```
 
+## Cloudflare Pages
+
+Un projet **Pages** connecté au même dépôt fonctionne aussi (build `npm run build`, dossier `dist`) :
+`functions/api/[[path]].ts` y sert `/api/*` avec le code du Worker. Un seul des deux déploiements suffit ; gardez
+celui dont vous utilisez l'adresse (`*.pages.dev` ou `*.workers.dev`) pour éviter d'avoir deux sites à surveiller.
+
 ## Vérifier
 
 - `https://<votre-worker>.workers.dev/api/news` doit renvoyer un JSON `{ fetchedAt, items, sources }`.
@@ -53,10 +59,10 @@ npm run deploy
 
 | Symptôme | Cause probable | Action |
 | --- | --- | --- |
-| « Aucune source n'a répondu » | Problème réseau du Worker ou de tous les sites | Réessayer plus tard ; consulter `/api/news`. |
+| « Aucune source n'a répondu » | Problème réseau du Worker ou de tous les sites | L'application réessaie seule ; l'erreur de chaque source est dans **Détails techniques**. |
 | Une source « indisponible (HTTP 403) » | Le site refuse les requêtes du Worker | La masquer dans **Sources** ou changer son URL dans `shared/feeds.ts`. |
 | Une source « flux vide ou illisible » | URL du flux changée | Mettre à jour l'URL dans `shared/feeds.ts`. |
-| « … introuvable sur ce serveur (/api/news) » | Site servi sans le Worker (hébergement statique seul) | Déployer avec `wrangler deploy`. |
+| « Le service d'actualités est introuvable à cette adresse » (avant la V4.3 : « Réponse inattendue du serveur (HTTP 200) ») | Site servi sans sa partie serveur : hébergement statique seul, ou Cloudflare Pages sans le dossier `functions/` | Déployer avec `wrangler deploy`, ou redéployer Pages avec la V4.3. Réessayer ne sert à rien. |
 | « Missing entry-point to Worker script » | Ancienne configuration | Vérifier `main` dans `wrangler.toml`. |
 | Ajout d'un flux : « service /api/feed introuvable » | Worker antérieur à la V4.2 encore déployé | Redéployer. |
 | Ajout d'un flux : « aucun flux RSS ou Atom trouvé » | Adresse d'une page qui n'annonce pas de flux | Chercher le lien RSS sur le site (souvent `/feed`, `/rss`, `/rss.xml`). |

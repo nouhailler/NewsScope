@@ -104,6 +104,31 @@ describe('Application NewsScope', () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Réessayer' });
     assert.ok(screen.getAllByText(/Aucune source n’a répondu/).length >= 1);
+    screen.getByText(/Prochain essai automatique dans/);
+  });
+
+  test('service absent (page HTML en HTTP 200) : dit qu’attendre est inutile, et compte les essais', async () => {
+    const fn = (async () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } })) as typeof fetch;
+    window.fetch = fn;
+    globalThis.fetch = fn;
+    render(<App />);
+    await screen.findByText(/Cela ne se réglera pas en attendant/);
+    screen.getByText(/Essai sans succès à/);
+    screen.getByText(/HTTP 200, text\/html/);
+    assert.strictEqual(screen.queryByText(/Prochain essai automatique/), null);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    await screen.findByText(/2 essais sans succès depuis/);
+  });
+
+  test('panne passagère : le retour du réseau relance le chargement', async () => {
+    mockApi({ items: [], sources: [] }, 502);
+    render(<App />);
+    await screen.findByText(/Prochain essai automatique dans/);
+    mockApi({ fetchedAt: new Date().toISOString(), items: ITEMS, sources: [] });
+    window.dispatchEvent(new window.Event('online'));
+    await screen.findByText('Le Parlement vote le budget');
+    assert.strictEqual(screen.queryByText(/Prochain essai automatique/), null);
   });
 
   test('Sources : ajout d’un flux RSS par son lien, articles affichés, puis retrait', async () => {

@@ -231,7 +231,7 @@ async function fetchText(url: string, fetchFn: typeof fetch, timeoutMs: number):
   try {
     const res = await fetchFn(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'NewsScope/4.2 (lecteur RSS)', Accept: FEED_ACCEPT },
+      headers: { 'User-Agent': 'NewsScope/4.3 (lecteur RSS)', Accept: FEED_ACCEPT },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const finalUrl = res.url || url;

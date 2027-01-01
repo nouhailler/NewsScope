@@ -19,7 +19,7 @@ function getStatus(isOffline: boolean, feed: FeedState): { label: string; detail
     return { label: 'Synchro…', detail: 'Lecture des flux RSS', dot: 'bg-primary-container animate-pulse', text: 'text-primary' };
   }
   if (feed.error) {
-    return { label: 'Erreur', detail: feed.error, dot: 'bg-danger', text: 'text-danger' };
+    return { label: 'Erreur', detail: feed.error.message, dot: 'bg-danger', text: 'text-danger' };
   }
   return { label: 'Direct', detail: 'Flux RSS à jour', dot: 'bg-success', text: 'text-success' };
 }

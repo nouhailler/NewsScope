@@ -3,6 +3,7 @@ import { Dispatch, FeedState } from '../types';
 import { DispatchCard, DispatchCardSkeleton } from './DispatchCard';
 import { buildSourceChips } from '../utils/sourceStyle';
 import { getDayGroup, parseTimestamp } from '../utils/timeFormat';
+import { FeedErrorInfo, FeedErrorOutlook } from './FeedErrorInfo';
 import { Segmented } from './ui';
 
 interface FluxDirectViewProps {
@@ -110,7 +111,7 @@ export const FluxDirectView: React.FC<FluxDirectViewProps> = ({
     : feed.isLoading
     ? 'Lecture des flux RSS'
     : feed.error
-    ? feed.error
+    ? feed.error.message
     : [
         syncLabel ? `Mis à jour à ${syncLabel}` : null,
         feed.sources.length ? `${okCount}/${feed.sources.length} sources` : null,
@@ -119,7 +120,7 @@ export const FluxDirectView: React.FC<FluxDirectViewProps> = ({
         .filter(Boolean)
         .join(' · ');
 
-  const showSkeleton = feed.isLoading && dispatches.length === 0 && !isOffline;
+  const showSkeleton = feed.isLoading && dispatches.length === 0 && !isOffline && !feed.error;
 
   return (
     <div className="flex flex-col w-full max-w-6xl mx-auto px-3 sm:px-6 gap-4 pb-24 pt-1">
@@ -189,11 +190,14 @@ export const FluxDirectView: React.FC<FluxDirectViewProps> = ({
 
       {/* Erreur non destructive : les articles déjà chargés restent affichés */}
       {feed.error && !isOffline && dispatches.length > 0 && (
-        <p role="alert" className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-danger/10 border border-danger/30 text-danger font-sans text-xs">
+        <p className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-danger/10 border border-danger/30 text-danger font-sans text-xs">
           <span aria-hidden="true" className="material-symbols-outlined text-[18px] shrink-0">
             error
           </span>
-          {feed.error} Les articles précédents restent affichés.
+          <span>
+            {feed.error.message} Les articles précédents restent affichés.{' '}
+            <FeedErrorOutlook error={feed.error} nextRetryAt={feed.nextRetryAt} isLoading={feed.isLoading} />
+          </span>
         </p>
       )}
 
@@ -266,27 +270,34 @@ export const FluxDirectView: React.FC<FluxDirectViewProps> = ({
         <div className="flex flex-col items-center text-center gap-3 px-6 py-12 rounded-2xl bg-surface-container-low border border-surface-container-high">
           <span className="w-14 h-14 rounded-full bg-surface-container-high flex items-center justify-center text-on-surface-variant">
             <span aria-hidden="true" className="material-symbols-outlined text-[28px]">
-              {isOffline ? 'cloud_off' : feed.error ? 'error' : 'inbox'}
+              {isOffline ? 'cloud_off' : feed.error && dispatches.length === 0 ? 'error' : 'inbox'}
             </span>
           </span>
           <h2 className="font-display text-xl font-semibold text-on-surface">
             {isOffline
               ? 'Aucun article disponible hors-ligne'
-              : feed.error
+              : feed.error && dispatches.length === 0
               ? 'Actualités indisponibles'
               : dispatches.length > 0
               ? 'Aucun article ne correspond'
               : 'Aucun article'}
           </h2>
-          <p className="font-serif text-sm text-on-surface-variant max-w-md leading-relaxed">
-            {isOffline
-              ? 'Aucun article n’est archivé ou en cache sur cet appareil. Repassez en ligne et actualisez.'
-              : feed.error
-              ? feed.error
-              : dispatches.length > 0
-              ? 'Modifiez la recherche, la source ou la période.'
-              : 'Toutes les sources sont peut-être masquées : vérifiez l’onglet Sources.'}
-          </p>
+          {feed.error && !isOffline && dispatches.length === 0 ? (
+            <FeedErrorInfo
+              error={feed.error}
+              failure={feed.failure}
+              nextRetryAt={feed.nextRetryAt}
+              isLoading={feed.isLoading}
+            />
+          ) : (
+            <p className="font-serif text-sm text-on-surface-variant max-w-md leading-relaxed">
+              {isOffline
+                ? 'Aucun article n’est archivé ou en cache sur cet appareil. Repassez en ligne et actualisez.'
+                : dispatches.length > 0
+                ? 'Modifiez la recherche, la source ou la période.'
+                : 'Toutes les sources sont peut-être masquées : vérifiez l’onglet Sources.'}
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             {dispatches.length > 0 ? (
               <button
@@ -304,7 +315,7 @@ export const FluxDirectView: React.FC<FluxDirectViewProps> = ({
               !isOffline && (
                 <>
                   <button type="button" onClick={onRefresh} disabled={feed.isLoading} className={primaryButton}>
-                    Réessayer
+                    {feed.isLoading ? 'Nouvel essai…' : 'Réessayer'}
                   </button>
                   {onOpenSources && !feed.error && (
                     <button

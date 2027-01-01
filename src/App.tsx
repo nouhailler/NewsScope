@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActiveTab, Dispatch, FeedState, FilterState } from './types';
 import { fetchAllNews } from './services/newsService';
+import { retryDelayMs, toFeedError } from './services/newsError';
 import { loadCustomFeeds, saveCustomFeeds } from './utils/customFeeds';
 import type { FeedSource } from '../shared/feeds';
 import { applySourceFilters, loadLastFilters, saveLastFilters } from './utils/filterDefaults';
@@ -45,7 +46,14 @@ export default function App() {
   const [cachedDispatches, setCachedDispatches] = useState<Dispatch[]>([]);
   const [archivedDispatches, setArchivedDispatches] = useState<Dispatch[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
-  const [feed, setFeed] = useState<FeedState>({ isLoading: false, error: null, sources: [], lastSyncTime: null });
+  const [feed, setFeed] = useState<FeedState>({
+    isLoading: false,
+    error: null,
+    failure: null,
+    nextRetryAt: null,
+    sources: [],
+    lastSyncTime: null,
+  });
 
   const requestRef = useRef<AbortController | null>(null);
 
@@ -70,21 +78,37 @@ export default function App() {
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
-    setFeed((f) => ({ ...f, isLoading: true, error: null }));
+    // L'erreur précédente reste affichée pendant l'essai : seul son résultat la remplace
+    setFeed((f) => ({ ...f, isLoading: true, nextRetryAt: null }));
     try {
       const res = await fetchAllNews(customFeedsRef.current, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setLiveDispatches(res.dispatches);
-      setFeed({ isLoading: false, error: null, sources: res.sources, lastSyncTime: new Date() });
+      setFeed({
+        isLoading: false,
+        error: null,
+        failure: null,
+        nextRetryAt: null,
+        sources: res.sources,
+        lastSyncTime: new Date(),
+      });
       await saveCacheBatch(res.dispatches);
       setCachedDispatches(await getCachedDispatches());
     } catch (err) {
       if (controller.signal.aborted) return;
-      setFeed((f) => ({
-        ...f,
-        isLoading: false,
-        error: err instanceof Error ? err.message : 'Erreur inattendue',
-      }));
+      const error = toFeedError(err);
+      const lastAt = new Date();
+      setFeed((f) => {
+        const attempts = (f.failure?.attempts ?? 0) + 1;
+        const delay = retryDelayMs(error, attempts);
+        return {
+          ...f,
+          isLoading: false,
+          error,
+          failure: { attempts, since: f.failure?.since ?? lastAt, lastAt },
+          nextRetryAt: delay === null ? null : new Date(lastAt.getTime() + delay),
+        };
+      });
     } finally {
       if (requestRef.current === controller) requestRef.current = null;
     }
@@ -95,6 +119,25 @@ export default function App() {
     if (!isOffline) refresh();
     else requestRef.current?.abort();
   }, [isOffline, refresh]);
+
+  // Après un échec passager : nouvel essai à l'heure annoncée (ou au retour sur l'onglet), et dès que le réseau revient
+  const { nextRetryAt } = feed;
+  useEffect(() => {
+    if (!nextRetryAt || isOffline) return;
+    const retryIfDue = () => {
+      // Marge d'une seconde : un minuteur peut se déclencher très légèrement en avance
+      if (document.visibilityState === 'visible' && Date.now() >= nextRetryAt.getTime() - 1000) refresh();
+    };
+    const id = setTimeout(retryIfDue, Math.max(0, nextRetryAt.getTime() - Date.now()));
+    const onOnline = () => refresh();
+    document.addEventListener('visibilitychange', retryIfDue);
+    window.addEventListener('online', onOnline);
+    return () => {
+      clearTimeout(id);
+      document.removeEventListener('visibilitychange', retryIfDue);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [nextRetryAt, isOffline, refresh]);
 
   // Actualisation automatique (onglet visible uniquement)
   useEffect(() => {

@@ -17,6 +17,8 @@ Navigateur ──► /api/news (Worker Cloudflare) ──► flux RSS des rédac
 - Le Worker (`worker/index.ts`) lit les 10 flux définis dans `shared/feeds.ts`, les analyse
   (RSS 2.0, RSS 1.0/RDF, Atom), retire les paramètres de suivi des liens et renvoie une liste triée par date.
 - Une source en panne n'empêche pas les autres : elle est signalée « indisponible » dans l'application.
+- Si aucun article n'arrive, l'application explique la cause et réessaie seule quand la panne est passagère
+  (30 s, 1, 2, 5 puis 10 min).
 - La réponse est mise en cache 10 minutes : les sites ne sont pas sollicités à chaque visite.
 - Vos **flux personnels** (lien RSS/Atom ou fichier OPML, onglet Sources) sont lus par `/api/feed`
   et mélangés aux autres articles. Leur liste reste sur votre appareil.

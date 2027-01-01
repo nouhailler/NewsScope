@@ -1,6 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchNews, NEWS_API_URL } from '../src/services/newsService';
+import { NewsError, RETRY_DELAYS_MS, retryDelayMs } from '../src/services/newsError';
 import { applySourceFilters } from '../src/utils/filterDefaults';
 
 const json = (status: number, body: unknown) =>
@@ -47,6 +48,38 @@ describe('Service d’actualités (client)', () => {
       fetchNews({ fetchFn: (async () => json(502, { items: [], sources: [] })) as typeof fetch }),
       /Aucune source/
     );
+  });
+
+  const failWith = async (fetchFn: () => Promise<Response>): Promise<NewsError> => {
+    try {
+      await fetchNews({ fetchFn: fetchFn as typeof fetch });
+    } catch (err) {
+      assert.ok(err instanceof NewsError);
+      return err;
+    }
+    throw new Error('une erreur était attendue');
+  };
+
+  test('page web en HTTP 200 à la place des articles : service absent, aucun essai automatique', async () => {
+    const err = await failWith(async () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } }));
+    assert.strictEqual(err.kind, 'missing');
+    assert.match(err.technical, /HTTP 200, text\/html/);
+    assert.strictEqual(retryDelayMs(err, 1), null);
+  });
+
+  test('pannes passagères : type d’erreur, sources en cause et essais de plus en plus espacés', async () => {
+    const server = await failWith(async () => new Response('oups', { status: 503 }));
+    assert.strictEqual(server.kind, 'server');
+    // Réponse de public/sw.js quand le réseau est coupé
+    const offline = await failWith(async () => json(503, { error: 'x', offline: true }));
+    assert.strictEqual(offline.kind, 'network');
+    const sources = await failWith(async () =>
+      json(502, { items: [], sources: [{ id: 'rfi', name: 'RFI', ok: false, count: 0, error: 'HTTP 503' }] })
+    );
+    assert.strictEqual(sources.kind, 'sources');
+    assert.deepStrictEqual(sources.sources.map((s) => s.error), ['HTTP 503']);
+
+    assert.deepStrictEqual([1, 2, 3, 4, 5, 12].map((n) => retryDelayMs(server, n)), [...RETRY_DELAYS_MS, 600_000]);
   });
 
   test('réglages de sources : sources masquées et langue', () => {

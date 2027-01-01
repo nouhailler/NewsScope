@@ -1,5 +1,20 @@
 # Changelog — NewsScope
 
+## V4.3 — 1er janvier 2027 : des erreurs expliquées
+
+### Ajouté
+- Quand aucun article n'arrive, l'écran explique **ce qui se passe** (connexion, serveur lent ou en erreur, journaux
+  muets, service absent), **si attendre sert à quelque chose**, le nombre d'essais et leur heure, et des **détails
+  techniques** dépliables (réponse exacte du serveur, erreur de chaque source).
+- **Essais automatiques** après une panne passagère, au bout de 30 s, 1, 2, 5 puis toutes les 10 min, avec compte à
+  rebours, et dès que le réseau revient. Aucun essai automatique si le service n'existe pas à cette adresse.
+
+### Corrigé
+- **Cloudflare Pages** : `/api/news` et `/api/feed` y fonctionnent à nouveau (`functions/api/[[path]].ts`, même code
+  que le Worker). Depuis la V4.0, un déploiement Pages renvoyait `index.html` à la place des articles, d'où
+  « Réponse inattendue du serveur (HTTP 200) » à chaque essai.
+- Une coupure réseau s'affiche « Connexion impossible » et non plus « HTTP 503 » quand le service worker est actif.
+
 ## V4.2 — 30 décembre 2026 : vos propres flux RSS et OPML
 
 ### Ajouté
